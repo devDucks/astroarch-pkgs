@@ -1,33 +1,21 @@
 post_install() {
-    # Create system user if it doesn't exist
-    if ! id -u pins &>/dev/null; then
-        useradd -r -s /usr/bin/nologin -d /opt/pins -c "NINA pins service user" pins
-    fi
-
-    # Fix ownership of install dir
-    chown -R pins:pins /opt/pins
-
-    systemctl daemon-reload
-    echo "To enable and start the service, run:"
-    echo "  systemctl enable --now pins.service"
+    echo “==> pins is installed in /opt/pins and runs as the ‘astronaut’ user.”
+    echo “    Enable and start:  sudo systemctl enable --now pins.service”
+    echo “    Different user:  sudo systemctl edit pins.service  (User= / Group=)”
+    echo “    For astrometric resolution: install astap + its star catalog,”
+    echo “    then specify its path in the pins plate solver settings.”
 }
 
 post_upgrade() {
-    chown -R pins:pins /opt/pins
-    systemctl daemon-reload
+    # Deliberately no automatic restart: an update during
+    # an acquisition session should not terminate the current sequence.
     if systemctl is-active --quiet pins.service; then
-        systemctl restart pins.service
+        echo “==> pins.service is still running the old version.”
+        echo “    Restart it when you can:  sudo systemctl restart pins.service”
     fi
 }
 
 pre_remove() {
-    if systemctl is-active --quiet pins.service; then
-        systemctl stop pins.service
-    fi
+    systemctl stop pins.service 2>/dev/null || true
     systemctl disable pins.service 2>/dev/null || true
-    systemctl daemon-reload
-}
-
-post_remove() {
-    userdel pins 2>/dev/null || true
 }

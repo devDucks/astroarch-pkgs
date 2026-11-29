@@ -4,12 +4,19 @@ After=network.target
 
 [Service]
 Type=simple
+# AA: Run by the AstroArch user: NINA writes to ~/.local/share/NINA and
+# ~/.config/NINA and needs access to this user's USB/serial devices.
+# For another user: systemctl edit pins.service
+User=astronaut
+Group=astronaut
+Environment="LD_LIBRARY_PATH=/opt/pins:/opt/pins/opencv/lib"
 ExecStart=/opt/pins/NINA
 WorkingDirectory=/opt/pins
-User=pins
-Group=pins
 Restart=always
 RestartSec=5
+KillMode=mixed
+# NINA/Program.cs forces itself to shut down after 170 seconds if it hangs
+TimeoutStopSec=180
 
 [Install]
 WantedBy=multi-user.target

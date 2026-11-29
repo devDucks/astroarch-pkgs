@@ -1,53 +1,202 @@
 # Maintainer: Mattia Procopio
-pkgname=pins
-pkgver=3.3.0.1023
+# Revised for AstroArch (Arch Linux ARM, aarch64) — see comments marked “AA:”
+#
+# ============  PLUGINS TO COMPILE: MODIFY THIS LIST  ============
+# Available plugins: touch-n-stars ninaapi phd2tools orbitals tenmicron livestack orbuculum
+#                    groundstation alpaca nightsummary polaralignment joko luckycapture
+# Empty list () = pins only. One-time override possible:
+#   PINS_PLUGINS="ninaapi phd2tools" makepkg -sC
+_plugins=(touch-n-stars ninaapi phd2tools orbitals tenmicron livestack orbuculum groundstation alpaca nightsummary polaralignment joko luckycapture)
+# =====================================================================
+
+pkgbase=pins
+pkgname=('pins')
+pkgver=3.3.0.1069.r9137.g52bd641ad        # automatically recalculated by pkgver()
 pkgrel=1
-pkgdesc="N.I.N.A. (Nighttime Imaging 'N' Astronomy) - pins Linux fork"
-arch=('x86_64' 'aarch64')
+arch=('aarch64' 'x86_64')
 url="https://github.com/nitr57/pins"
 license=('MPL-2.0')
-depends=()
-makedepends=('dotnet-sdk>=10' 'git' 'git-lfs' 'rsync' 'gcc' 'make')
-backup=()
-install="${pkgname}.install"
+makedepends=('dotnet-sdk>=10' 'git' 'git-lfs' 'rsync' 'gcc' 'make' 'cmake' 'jdk-openjdk')
+options=('!strip' '!debug')
 
-source=(
-    "${pkgname}::git+https://github.com/nitr57/pins#branch=develop"
-    "${pkgname}.service"
+# AA: OpenCvSharp 4.11 does not compile against OpenCV 5.x (the one from Arch): we build
+# OpenCV 4.11 + contrib privately in /opt/pins/opencv, without modifying the system “opencv” package.
+_ocv_ver=4.11.0
+_ocs_tag=4.11.0.20250507   # must match OpenCvSharp4 in NINA.csproj
+_install_dir="/opt/pins"
+
+case "${CARCH}" in
+    aarch64) _runtime_id="linux-arm64" ;;
+    x86_64)  _runtime_id="linux-x64" ;;
+esac
+
+# key -> “repository|branch|clone directory|project (relative)|install directory|additional dependencies”
+# (taken from .github/workflows/build-single-package.yml)
+# AA: -g is required: makepkg sources this file in a function; a “declare -A” would be
+# local there, and the array would be empty in prepare()/build()/package().
+declare -gA _P=(
+  [touch-n-stars]="https://github.com/nitr57/N.I.N.A-Plugin-for-Touch-N-Stars|develop|Touch-N-Stars|Touch-N-Stars/Touch-N-Stars.csproj|Touch-N-Stars|"
+  [ninaapi]="https://github.com/nitr57/ninaAPI||ninaAPI|ninaAPI/ninaAPI.csproj|ninaAPI|"
+  [phd2tools]="https://github.com/nitr57/nina.plugin.phd2tools||nina.plugin.phd2tools|nina.plugin.phd2tools.csproj|Phd2 Tools|"
+  [orbitals]="https://github.com/nitr57/NINA.Joko.Plugin.Orbitals||NINA.Joko.Plugin.Orbitals|NINA.Joko.Plugin.Orbitals/NINA.Joko.Plugin.Orbitals.csproj|Orbitals|"
+  [tenmicron]="https://github.com/nitr57/NINA.Joko.Plugin.TenMicron||NINA.Joko.Plugin.TenMicron|NINA.Joko.Plugin.TenMicron/NINA.Joko.Plugin.TenMicron.csproj|NINA.Joko.Plugin.TenMicron|"
+  [livestack]="https://github.com/nitr57/nina.plugin.livestack||LiveStack|nina.plugin.livestack.csproj|LiveStack|"
+  [orbuculum]="https://github.com/nitr57/nina.plugin.orbuculum||nina.plugin.orbuculum|Orbuculum/Orbuculum.csproj|Orbuculum|"
+  [groundstation]="https://github.com/nitr57/nina-ground-station||nina-ground-station|Ground Station.csproj|GroundStation|"
+  [alpaca]="https://github.com/nitr57/nina.plugin.alpaca||nina.plugin.alpaca|nina.plugin.alpaca.csproj|Alpaca|"
+  [nightsummary]="https://github.com/nitr57/nina.plugin.nightsummary||nina.plugin.nightsummary|NINA.Plugin.NightSummary/NINA.Plugin.NightSummary.csproj|NINA.Plugin.NightSummary|"
+  [polaralignment]="https://github.com/nitr57/nina.plugin.polaralignment||PolarAlignment|PolarAlignment/NINA.Plugins.PolarAlignment.csproj|PolarAlignment|"
+  [joko]="https://github.com/nitr57/joko.nina.plugins||joko.nina.plugins|Joko.NINA.Plugins/Joko.NINA.Plugins.HocusFocus/Joko.NINA.Plugins.HocusFocus.csproj|joko.nina.plugins|"
+  [luckycapture]="https://github.com/acocalypso/pins.LuckyCapture|main|pins.LuckyCapture|src/PINS.LuckyCapture/PINS.LuckyCapture.csproj|PINS.LuckyCapture|ffmpeg"
 )
-sha256sums=('SKIP'
-            'SKIP')
 
-_install_dir="/opt/${pkgname}"
-_runtime_id="linux-x64"
+if [[ -n "${PINS_PLUGINS:-}" ]]; then
+    read -ra _selected <<< "${PINS_PLUGINS}"
+else
+    _selected=("${_plugins[@]}")
+fi
+
+source=("pins::git+https://github.com/nitr57/pins#branch=develop"
+        "JPLEPH::https://github.com/isbeorn/nina.external/raw/refs/heads/master/JPLEPH"
+        "pins.service"
+        "pins-sync-plugins")
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
+if [[ "${CARCH}" == "aarch64" ]]; then
+    source+=("opencvsharp::git+https://github.com/shimat/opencvsharp#tag=${_ocs_tag}"
+             "opencv-${_ocv_ver}.tar.gz::https://github.com/opencv/opencv/archive/${_ocv_ver}.tar.gz"
+             "opencv_contrib-${_ocv_ver}.tar.gz::https://github.com/opencv/opencv_contrib/archive/${_ocv_ver}.tar.gz")
+    sha256sums+=('SKIP' 'SKIP' 'SKIP')
+fi
+
+for _k in "${_selected[@]}"; do
+    if [[ -z "${_P[$_k]:-}" ]]; then
+        echo "Plugin inconnu '${_k}' (voir la liste en tête du PKGBUILD)" >&2
+        exit 1
+    fi
+    IFS='|' read -r _repo _branch _cdir _csproj _folder _deps <<< "${_P[$_k]}"
+    pkgname+=("pins-plugin-${_k}")
+    source+=("ps-${_k}::git+${_repo}${_branch:+#branch=${_branch}}")
+    sha256sums+=('SKIP')
+    # fonction de packaging propre à chaque plugin
+    eval "package_pins-plugin-${_k}() { _package_plugin '${_k}'; }"
+    # Touch-N-Stars : frontend web (Vue/Vite), engines node >= 22.15
+    if [[ "${_k}" == "touch-n-stars" ]]; then
+        source+=("touch-n-stars-frontend::git+https://github.com/Touch-N-Stars/Touch-N-Stars.git#branch=develop")
+        sha256sums+=('SKIP')
+        makedepends+=('nodejs>=22.15' 'npm')
+    fi
+done
+unset _k _repo _branch _cdir _csproj _folder _deps
+
+# AA: $srcdir does not yet exist at the global level -> must be called WITHIN functions
+_dotnet_env() {
+    export DOTNET_CLI_HOME="${srcdir}/.dotnet"
+    export NUGET_PACKAGES="${srcdir}/.nuget"
+    export DOTNET_CLI_TELEMETRY_OPTOUT=1
+    export DOTNET_NOLOGO=1
+    export DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+    mkdir -p "${DOTNET_CLI_HOME}" "${NUGET_PACKAGES}"
+}
+
+# Additional MSBuild arguments depending on the plugin
+_extra_args() {
+    if [[ "$1" == "luckycapture" ]]; then
+        echo "-p:PinsRoot=${srcdir}/pins"
+    fi
+}
+
+pkgver() {
+    cd "${srcdir}/pins"
+    local _v
+    _v=$(grep -m1 'AssemblyVersion(' CommonAssemblyInfo.cs | tr -d '\r' | sed -E 's/.*"([^"]+)".*/\1/')
+    printf '%s.r%s.g%s' "${_v}" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
 
 prepare() {
-    if [ "${CARCH}" = "aarch64" ]; then
-        _runtime_id="linux-arm64"
-    fi
+    _dotnet_env
+    cd "${srcdir}/pins"
 
-    # Pull LFS-tracked files (NOVAS31 and SOFA sources)
-    cd "${srcdir}/${pkgname}"
+    # AA: origin = local mirror without LFS objects -> points to GitHub for “git lfs pull”
+    git remote set-url origin "https://github.com/nitr57/pins"
+    git lfs install --local
     git lfs pull
 
-    # Restore NuGet dependencies
+    # AA: global.json requires SDK 10.0.400; we're using the Arch SDK as-is
+    rm -f global.json
+
+    # AA: The code generator (NINA.Sequencer.Generators) is compiled with Roslyn 5.6, but the
+    # Arch SDK (10.0.201) includes Roslyn 5.3 -> CS9057, generator ignored, 233 errors.
+    local _roslyn=5.3.0   # version displayed by the CS9057 warning (“currently running version”)
+    sed -i -E "s/(Microsoft\.CodeAnalysis\.[A-Za-z]+\" Version=\")5\.6\.0\"/\1${_roslyn}\"/" \
+        NINA.Sequencer.Generators/NINA.Sequencer.Generators.csproj
+
+    if [[ "${CARCH}" == "aarch64" ]]; then
+        # AA: C++17 + CMake 4.x (cmake_minimum_required 3.0 is not supported)
+        sed -i 's/-std=c++11/-std=c++17/' "${srcdir}/opencvsharp/src/CMakeLists.txt"
+        sed -i 's/cmake_minimum_required(VERSION 3.0)/cmake_minimum_required(VERSION 3.5)/' \
+            "${srcdir}/opencvsharp/src/CMakeLists.txt" \
+            "${srcdir}/opencvsharp/src/OpenCvSharpExtern/CMakeLists.txt"
+    fi
+
     dotnet restore "NINA/NINA.csproj" -r "${_runtime_id}"
     dotnet restore "System.Windows.Compat/System.Windows.Compat.csproj"
+
+    # AA: A plugin must reside in the pins directory tree (relative paths “..\..\..” to NINA.Plugin, etc.)
+    # -> Copy (not a symbolic link) to NINA.Plugins/<folder>
+    local k repo branch cdir csproj folder deps
+    rm -rf NINA.Plugins   # Start with a clean directory (a previous build may have left behind some files)
+    mkdir -p NINA.Plugins
+    for k in "${_selected[@]}"; do
+        IFS='|' read -r repo branch cdir csproj folder deps <<< "${_P[$k]}"
+        rm -rf "NINA.Plugins/${cdir}"
+        cp -a "${srcdir}/ps-${k}" "NINA.Plugins/${cdir}"
+        dotnet restore "NINA.Plugins/${cdir}/${csproj}" -r "${_runtime_id}" $(_extra_args "${k}")
+    done
 }
 
 build() {
-    if [ "${CARCH}" = "aarch64" ]; then
-        _runtime_id="linux-arm64"
-    fi
+    _dotnet_env
+    cd "${srcdir}/pins"
 
-    cd "${srcdir}/${pkgname}"
-
-    # Build NOVAS and SOFA native libraries and install into NINA/External
+    # --- Native NOVAS and SOFA libraries -> NINA/External/<rid>/ ---
     make -C NOVAS31 install-server \
         SERVER_NOVAS_DIR="../NINA/External/${_runtime_id}/NOVAS/"
     make -C SOFA/SOFA/src install-server \
         SERVER_SOFA_DIR="../../../NINA/External/${_runtime_id}/SOFA/"
 
+    # AA: JPL ephemerides (not included in the repository; the official workflow downloads them)
+    install -Dm644 "${srcdir}/JPLEPH" "NINA/External/JPLEPH"
+
+    # --- Private OpenCV 4.11 + OpenCvSharpExtern (arm64 only) ---
+    if [[ "${CARCH}" == "aarch64" ]]; then
+        # AA: -include cstdint / gnu17: OpenCV 4.11 is too old for gcc 15
+        cmake -S "${srcdir}/opencv-${_ocv_ver}" -B "${srcdir}/ocv-build" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="${_install_dir}/opencv" \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DCMAKE_C_FLAGS="-std=gnu17" \
+            -DCMAKE_CXX_FLAGS="-include cstdint" \
+            -DOPENCV_EXTRA_MODULES_PATH="${srcdir}/opencv_contrib-${_ocv_ver}/modules" \
+            -DBUILD_SHARED_LIBS=ON \
+            -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF \
+            -DBUILD_DOCS=OFF -DBUILD_opencv_apps=OFF \
+            -DBUILD_opencv_python3=OFF -DBUILD_opencv_java=OFF \
+            -DWITH_FFMPEG=OFF -DWITH_GSTREAMER=OFF -DWITH_GTK=OFF -DWITH_QT=OFF \
+            -DWITH_OPENEXR=OFF -DWITH_V4L=OFF -DWITH_OPENCL=OFF -DWITH_TBB=OFF \
+            -DOPENCV_GENERATE_PKGCONFIG=OFF
+        cmake --build "${srcdir}/ocv-build" --parallel "$(nproc)"
+        DESTDIR="${srcdir}/ocv-stage" cmake --install "${srcdir}/ocv-build"
+
+        local ocv_cfg="${srcdir}/ocv-stage${_install_dir}/opencv/lib/cmake/opencv4"
+        cmake -S "${srcdir}/opencvsharp/src" -B "${srcdir}/opencvsharp/build" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DOpenCV_DIR="${ocv_cfg}" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-rpath,${_install_dir}/opencv/lib"
+        cmake --build "${srcdir}/opencvsharp/build" --parallel "$(nproc)"
+    fi
+
+    # --- .NET (core) ---
     dotnet build "System.Windows.Compat/System.Windows.Compat.csproj" \
         -c Release --no-restore
 
@@ -58,29 +207,126 @@ build() {
         -c Release -r "${_runtime_id}" --no-build \
         -o "${srcdir}/publish"
 
-    # Copy native libraries bundle to publish output
-    rsync -a "${srcdir}/${pkgname}/NINA/External/" "${srcdir}/publish/External/"
+    mkdir -p "${srcdir}/publish/External"
+    rsync -a --exclude='.git' "NINA/External/" "${srcdir}/publish/External/"
 
-    # Replace System.Windows.dll with the Linux-compatible stub
     local compat_dll="System.Windows.Compat/bin/Release/net10.0/System.Windows.dll"
-    if [ ! -f "${compat_dll}" ]; then
+    if [[ ! -f "${compat_dll}" ]]; then
         echo "System.Windows.Compat build output not found at ${compat_dll}" >&2
         exit 1
     fi
     cp -f "${compat_dll}" "${srcdir}/publish/System.Windows.dll"
+
+    if [[ "${CARCH}" == "aarch64" ]]; then
+        local ocs_so
+        ocs_so="$(find "${srcdir}/opencvsharp/build" -name 'libOpenCvSharpExtern.so' | head -n 1)"
+        if [[ -z "${ocs_so}" ]]; then
+            echo "libOpenCvSharpExtern.so Cannot be found after compilation" >&2
+            exit 1
+        fi
+        install -m755 "${ocs_so}" "${srcdir}/publish/libOpenCvSharpExtern.so"
+    fi
+
+    # --- Plugins ---
+    # A plugin only includes what the core does not already provide (files published via pins)
+    ( cd "${srcdir}/publish" && find . -type f -printf '%P\n' ) > "${srcdir}/core_excludes.txt"
+
+    local java_path
+    java_path="$(command -v java || true)"   # Some plugins generate code using Java
+
+    local k repo branch cdir csproj folder deps pdir tfm_dir out
+    for k in "${_selected[@]}"; do
+        IFS='|' read -r repo branch cdir csproj folder deps <<< "${_P[$k]}"
+        pdir="NINA.Plugins/${cdir}/$(dirname "${csproj}")"
+
+        if [[ "${k}" == "touch-n-stars" ]]; then
+            # “build:app” instead of “build”: this skips ESLint.
+            export npm_config_cache="${srcdir}/.npm"
+            (
+                cd "${srcdir}/touch-n-stars-frontend"
+                # AA: Recent versions of npm reject “git” dependencies (EALLOWGIT) by default. The frontend has one,
+                # @acocalypso/celestia-atlas, pinned to a specific commit in package-lock.json.
+                npm ci --allow-git=all
+                npm run build:app
+            )
+            rm -rf "${pdir}/app"
+            cp -a "${srcdir}/touch-n-stars-frontend/dist" "${pdir}/app"
+        fi
+
+        JavaPath="${java_path}" dotnet build "NINA.Plugins/${cdir}/${csproj}" \
+            -c Release -f net10.0 -r "${_runtime_id}" --no-restore \
+            -p:DisableImplicitSystemDrawingReference=true \
+            -p:Platform=AnyCPU -p:PlatformTarget=AnyCPU \
+            -p:SatelliteResourceLanguages=en-US $(_extra_args "${k}")
+
+        tfm_dir="${pdir}/bin/Release/net10.0/${_runtime_id}"
+        [[ -d "${tfm_dir}" ]] || tfm_dir="$(find "${pdir}/bin/Release" -maxdepth 1 -type d -name 'net*' | head -n 1)"
+        [[ -d "${tfm_dir}" ]] || { echo "Sortie introuvable pour le plugin ${k}" >&2; exit 1; }
+
+        out="${srcdir}/plugin-out/${k}/${folder}"
+        rm -rf "${out}"
+        mkdir -p "${out}"
+        rsync -a --exclude-from="${srcdir}/core_excludes.txt" "${tfm_dir}/" "${out}/"
+        find "${out}" -mindepth 1 -maxdepth 1 -type d \( -name '??-??' -o -name '??' \) -exec rm -rf {} +
+        if [[ -d "${pdir}/extra-libs" ]]; then
+            find "${pdir}/extra-libs" -maxdepth 1 -type f -name '*.dll' -exec cp {} "${out}/" \;
+        fi
+        if [[ -d "${pdir}/app" ]]; then
+            rm -rf "${out}/app"
+            cp -a "${pdir}/app" "${out}/app"
+        fi
+    done
 }
 
-package() {
-    # Install application files
+package_pins() {
+    pkgdesc="N.I.N.A. (Nighttime Imaging 'N' Astronomy) - pins Linux fork (headless)"
+    # NINA.csproj has SelfContained=true: the .NET runtime is embedded; dotnet-runtime is not required.
+    depends=('icu' 'openssl' 'zlib' 'krb5' 'libusb' 'libraw' 'cfitsio'
+             'libjpeg-turbo' 'libpng' 'libtiff' 'libwebp')
+    optdepends=('indi: INDI drivers and server'
+                'phd2: external guiding'
+                'astap: astrometric resolution (plate solving)'
+                'libgpiod: GPIO (power box, etc.)'
+                'libgphoto2: DSLR cameras via gphoto2')
+    install="pins.install"
+
     install -dm755 "${pkgdir}${_install_dir}"
     rsync -a "${srcdir}/publish/" "${pkgdir}${_install_dir}/"
     chmod 755 "${pkgdir}${_install_dir}/NINA"
 
-    # Install systemd service
-    install -Dm644 "${srcdir}/${pkgname}.service" \
-        "${pkgdir}/usr/lib/systemd/system/${pkgname}.service"
+    echo "${_install_dir}" > "${pkgdir}${_install_dir}/.install_path"
 
-    # Install license
-    install -Dm644 "${srcdir}/${pkgname}/LICENSE.txt" \
-        "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+    if [[ "${CARCH}" == "aarch64" ]]; then
+        # Only the OpenCV 4.11 libraries (no headers or CMake)
+        install -dm755 "${pkgdir}${_install_dir}/opencv/lib"
+        cp -a "${srcdir}/ocv-stage${_install_dir}/opencv/lib/"libopencv_*.so* \
+            "${pkgdir}${_install_dir}/opencv/lib/"
+        ln -s libOpenCvSharpExtern.so "${pkgdir}${_install_dir}/OpenCvSharpExtern.so"
+    fi
+
+    install -Dm644 "${srcdir}/pins.service" \
+        "${pkgdir}/usr/lib/systemd/system/pins.service"
+
+    # AA: Copy /usr/share/pins/plugins/* to ~/.local/share/NINA/Plugins/3.0.0/ at startup
+    install -Dm755 "${srcdir}/pins-sync-plugins" "${pkgdir}/usr/lib/pins/sync-plugins"
+
+    install -Dm644 "${srcdir}/pins/LICENSE.txt" \
+        "${pkgdir}/usr/share/licenses/pins/LICENSE"
+}
+
+_package_plugin() {
+    local k="$1" repo branch cdir csproj folder deps
+    IFS='|' read -r repo branch cdir csproj folder deps <<< "${_P[$k]}"
+
+    pkgdesc="N.I.N.A. plugin '${folder}' for pins"
+    license=('custom')
+    depends=("pins=${pkgver}-${pkgrel}")
+    [[ -n "${deps}" ]] && depends+=(${deps})
+
+    # AA: /usr/lib/pins/sync-plugins (launched by pins.service) copies this folder to
+    # the service user's home directory, in ~/.local/share/NINA/Plugins/3.0.0/
+    install -dm755 "${pkgdir}/usr/share/pins/plugins"
+    cp -a "${srcdir}/plugin-out/${k}/${folder}" "${pkgdir}/usr/share/pins/plugins/"
+    find "${pkgdir}/usr/share/pins/plugins" -type d -exec chmod 755 {} +
+    find "${pkgdir}/usr/share/pins/plugins" -type f -exec chmod 644 {} +
 }
