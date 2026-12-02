@@ -186,7 +186,9 @@ jobs:
           retention-days: 14
 
   # ─── Step 3: Deploy to the Pacman repository ────────────────────────────────
-  # Runs only when ALL matrix builds are complete.
+  # Runs only when ALL matrix builds have succeeded.
+  # Uses the same secrets and the same server-side procedure as upload.yml and
+  # update-db.yml (HETZNER_SSH / HETZNER_HOST, then update-aarch64-database).
   deploy:
     name: Deploy to Pacman repository
     needs: build
@@ -196,41 +198,31 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: dist/
+          merge-multiple: true
 
-      - name: List packages to deploy
+      - name: Collect packages to deploy
         run: |
+          mkdir -p packages
+          find dist/ -name '*.pkg.tar.*' -exec cp -n {} packages/ \;
+          # -debug packages are never published (same rule as upload.yml)
+          find packages/ -name '*-debug-*.pkg.tar.*' -print -delete
           echo "Packages to deploy:"
-          find dist/ -name "*.pkg.tar.*" | sort
+          ls -1 packages/
 
-      - name: Deploy via SCP and rebuild repo database
-        env:
-          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+      - name: Set up SSH key
         run: |
-          # Write the SSH key to a temp file
-          echo "$DEPLOY_KEY" > /tmp/deploy_key
-          chmod 600 /tmp/deploy_key
+          mkdir -p ~/.ssh
+          echo "${{ secrets.HETZNER_SSH }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H $(echo "${{ secrets.HETZNER_HOST }}" | cut -d@ -f2) >> ~/.ssh/known_hosts 2>/dev/null || true
 
-          SSH_OPTS="-i /tmp/deploy_key -o StrictHostKeyChecking=no"
+      - name: Push to Hetzner
+        run: |
+          rsync -avz -e "ssh -i ~/.ssh/id_deploy" \
+            ./packages/ ${{ secrets.HETZNER_HOST }}:astromatto-repo/aarch64
 
-          # Copy each package to the server
-          find dist/ -name "*.pkg.tar.*" | while read pkg; do
-            echo "-> Sending $(basename $pkg)..."
-            scp $SSH_OPTS "$pkg" "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/aarch64/"
-          done
+      - name: Update the aarch64 repository database
+        run: |
+          host=$(echo "${{ secrets.HETZNER_HOST }}" | cut -d@ -f2)
+          ssh -i ~/.ssh/id_deploy gha@${host} update-aarch64-database
 
-          # Rebuild the Pacman repository database on the server
-          # repo-add --remove also removes older versions of the same package
-          echo "-> Rebuilding Pacman database..."
-          ssh $SSH_OPTS "${DEPLOY_USER}@${DEPLOY_HOST}" bash << 'EOF'
-            set -euo pipefail
-            cd "${DEPLOY_PATH}/aarch64"
-            repo-add --remove astromatto.db.tar.gz *.pkg.tar.*
-            echo "✅ Database updated"
-            ls -lh *.pkg.tar.*
-          EOF
-
-          # Clean up SSH key
-          rm -f /tmp/deploy_key
