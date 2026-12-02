@@ -1,0 +1,13 @@
+/*
+ * AstroArch: every link to the locked PINS settings page (sidebar entry, simple mode
+ * links) is shown greyed out and cannot be clicked. The router guard in aa-lock-pins.js
+ * blocks the remaining ways in (keyboard, direct URL).
+ */
+a[href='/pins'],
+a[href^='/pins?'],
+a[href^='/pins#'] {
+  pointer-events: none;
+  cursor: not-allowed;
+  opacity: 0.4;
+  filter: grayscale(1);
+}

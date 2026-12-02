@@ -1,0 +1,89 @@
+# Maintainer: Mattia Procopio
+# Private OpenCV + native OpenCvSharpExtern for pins on aarch64 - see the "AA:" comments.
+#
+# Why a separate package: NuGet ships no native OpenCvSharpExtern for linux-arm64, and OpenCvSharp
+# 4.11 does not build against the OpenCV 5.x of Arch. So pins gets its own OpenCV, isolated in
+# /opt/pins/opencv. It is slow to build (OpenCV + contrib) and rarely changes, so it lives in its
+# own package: it can be updated (e.g. OpenCV 5), replaced or dropped without touching pins.
+#
+# To move to another release: change _ocv_ver and _ocs_tag below (the OpenCvSharp tag must match
+# the OpenCvSharp4 NuGet version used by pins), bump pkgver/pkgrel, then update
+# _pins_opencv_ocs in packages/pins/PKGBUILD.
+# To drop it: remove this package and the pins-opencv entry in depends of packages/pins/PKGBUILD.
+pkgname=pins-opencv
+_ocv_ver=4.11.0
+_ocs_tag=4.11.0.20250507
+pkgver=${_ocv_ver}
+pkgrel=1
+pkgdesc="Private OpenCV ${_ocv_ver} (+contrib) and OpenCvSharpExtern for pins, isolated in /opt/pins/opencv"
+arch=('aarch64')   # on x86_64 the NuGet package already ships the native library
+url="https://github.com/shimat/opencvsharp"
+license=('Apache-2.0')
+depends=('libjpeg-turbo' 'libpng' 'libtiff' 'libwebp' 'zlib')
+makedepends=('cmake' 'git' 'gcc' 'make')
+options=('!debug')
+source=("opencvsharp::git+https://github.com/shimat/opencvsharp#tag=${_ocs_tag}"
+        "opencv-${_ocv_ver}.tar.gz::https://github.com/opencv/opencv/archive/${_ocv_ver}.tar.gz"
+        "opencv_contrib-${_ocv_ver}.tar.gz::https://github.com/opencv/opencv_contrib/archive/${_ocv_ver}.tar.gz")
+sha256sums=('SKIP' 'SKIP' 'SKIP')
+
+_prefix="/opt/pins/opencv"
+
+prepare() {
+    # AA: C++17, and CMake 4.x rejects cmake_minimum_required(VERSION 3.0)
+    sed -i 's/-std=c++11/-std=c++17/' "${srcdir}/opencvsharp/src/CMakeLists.txt"
+    sed -i 's/cmake_minimum_required(VERSION 3.0)/cmake_minimum_required(VERSION 3.5)/' \
+        "${srcdir}/opencvsharp/src/CMakeLists.txt" \
+        "${srcdir}/opencvsharp/src/OpenCvSharpExtern/CMakeLists.txt"
+}
+
+build() {
+    # AA: -include cstdint / gnu17: OpenCV 4.11 is old for gcc 15
+    cmake -S "${srcdir}/opencv-${_ocv_ver}" -B "${srcdir}/ocv-build" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX="${_prefix}" \
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+        -DCMAKE_C_FLAGS="-std=gnu17" \
+        -DCMAKE_CXX_FLAGS="-include cstdint" \
+        -DOPENCV_EXTRA_MODULES_PATH="${srcdir}/opencv_contrib-${_ocv_ver}/modules" \
+        -DBUILD_SHARED_LIBS=ON \
+        -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF \
+        -DBUILD_DOCS=OFF -DBUILD_opencv_apps=OFF \
+        -DBUILD_opencv_python3=OFF -DBUILD_opencv_java=OFF \
+        -DWITH_FFMPEG=OFF -DWITH_GSTREAMER=OFF -DWITH_GTK=OFF -DWITH_QT=OFF \
+        -DWITH_OPENEXR=OFF -DWITH_V4L=OFF -DWITH_OPENCL=OFF -DWITH_TBB=OFF \
+        -DOPENCV_GENERATE_PKGCONFIG=OFF
+    cmake --build "${srcdir}/ocv-build" --parallel "$(nproc)"
+    DESTDIR="${srcdir}/ocv-stage" cmake --install "${srcdir}/ocv-build"
+
+    # OpenCvSharpExtern is linked against the staged OpenCV; its rpath points to the final location
+    cmake -S "${srcdir}/opencvsharp/src" -B "${srcdir}/opencvsharp/build" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+        -DOpenCV_DIR="${srcdir}/ocv-stage${_prefix}/lib/cmake/opencv4" \
+        -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-rpath,${_prefix}/lib"
+    cmake --build "${srcdir}/opencvsharp/build" --parallel "$(nproc)"
+}
+
+package() {
+    # Only the libraries (no headers, no cmake files)
+    install -dm755 "${pkgdir}${_prefix}/lib"
+    cp -a "${srcdir}/ocv-stage${_prefix}/lib/"libopencv_*.so* "${pkgdir}${_prefix}/lib/"
+
+    local ocs_so
+    ocs_so="$(find "${srcdir}/opencvsharp/build" -name 'libOpenCvSharpExtern.so' | head -n 1)"
+    if [[ -z "${ocs_so}" ]]; then
+        echo "libOpenCvSharpExtern.so not found after the build" >&2
+        return 1
+    fi
+    install -m755 "${ocs_so}" "${pkgdir}${_prefix}/lib/libOpenCvSharpExtern.so"
+
+    # pins.service has /opt/pins/opencv/lib in LD_LIBRARY_PATH; this link also makes the library
+    # visible in the application directory, where .NET looks first. It is removed with the package.
+    ln -s opencv/lib/libOpenCvSharpExtern.so "${pkgdir}/opt/pins/libOpenCvSharpExtern.so"
+
+    install -Dm644 "${srcdir}/opencv-${_ocv_ver}/LICENSE" \
+        "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE.opencv"
+    install -Dm644 "${srcdir}/opencvsharp/LICENSE" \
+        "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE.opencvsharp"
+}

@@ -1,17 +1,17 @@
 post_install() {
-    echo “==> pins is installed in /opt/pins and runs as the ‘astronaut’ user.”
-    echo “    Enable and start:  sudo systemctl enable --now pins.service”
-    echo “    Different user:  sudo systemctl edit pins.service  (User= / Group=)”
-    echo “    For astrometric resolution: install astap + its star catalog,”
-    echo “    then specify its path in the pins plate solver settings.”
+    echo "==> pins is installed in /opt/pins and runs as the 'astronaut' user."
+    echo "    Enable and start it:  sudo systemctl enable --now pins.service"
+    echo "    Other user:           sudo systemctl edit pins.service  (User= / Group=)"
+    echo "    For plate solving, install astap and its star database,"
+    echo "    then set its path in the pins plate solver settings."
 }
 
 post_upgrade() {
-    # Deliberately no automatic restart: an update during
-    # an acquisition session should not terminate the current sequence.
+    # Deliberately no automatic restart: an upgrade during an imaging session
+    # must not kill the running sequence.
     if systemctl is-active --quiet pins.service; then
-        echo “==> pins.service is still running the old version.”
-        echo “    Restart it when you can:  sudo systemctl restart pins.service”
+        echo "==> pins.service is still running the previous version."
+        echo "    Restart it when convenient:  sudo systemctl restart pins.service"
     fi
 }
 

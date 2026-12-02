@@ -1,8 +1,9 @@
 #!/bin/sh
-# Launched by pins.service (ExecStartPre), under the service user.
-# Copies the plugins installed by pacman (/usr/share/pins/plugins/*) to
-# ~/.local/share/NINA/Plugins/3.0.0/. Does not touch plugins installed by other means:
-# only those already copied by this script (listed in .pins-managed-plugins) are removed.
+# Run by pins.service (ExecStartPre), as the service user.
+# Copies the plugins installed by pacman (/usr/share/pins/plugins/*) into
+# ~/.local/share/NINA/Plugins/3.0.0/. Plugins installed by other means are left alone:
+# only the ones previously copied by this script (listed in .pins-managed-plugins)
+# are removed when their package disappears.
 stage=/usr/share/pins/plugins
 dest="${HOME}/.local/share/NINA/Plugins/3.0.0"
 state="${HOME}/.local/share/NINA/.pins-managed-plugins"
@@ -10,7 +11,7 @@ state="${HOME}/.local/share/NINA/.pins-managed-plugins"
 mkdir -p "$dest" || exit 0
 [ -f "$state" ] || : > "$state"
 
-# Plugins managed by Pacman that have since been uninstalled
+# remove pacman-managed plugins that have been uninstalled since the last start
 while IFS= read -r name; do
     [ -n "$name" ] || continue
     [ -d "$stage/$name" ] || rm -rf "${dest:?}/$name"
