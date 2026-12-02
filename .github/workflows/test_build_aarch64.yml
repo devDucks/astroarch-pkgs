@@ -16,6 +16,10 @@ on:
         description: 'Name of the package to force (e.g., indi-core); leave blank to detect automatically'
         required: false
         default: ''
+      deploy_run_id:
+        description: 'Run ID of an earlier run: deploy its artifacts as they are, without building anything'
+        required: false
+        default: ''
 
 # If two workflows are triggered at the same time, the second one waits
 # for the first one to finish deploying before starting.
@@ -27,6 +31,7 @@ jobs:
   # ─── Step 1: Detect modified packages ──────────────────────────────────────
   detect-changes:
     name: Detect modified packages
+    if: github.event.inputs.deploy_run_id == ''
     runs-on: ubuntu-latest
     outputs:
       packages: ${{ steps.detect.outputs.packages }}
@@ -192,6 +197,9 @@ jobs:
   deploy:
     name: Deploy to Pacman repository
     needs: build
+    # Normal run: only after every build succeeded. With deploy_run_id the build is skipped on
+    # purpose, so the job must not be skipped with it (a plain "needs" would skip it).
+    if: ${{ !cancelled() && (needs.build.result == 'success' || github.event.inputs.deploy_run_id != '') }}
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts
@@ -199,6 +207,8 @@ jobs:
         with:
           path: dist/
           merge-multiple: true
+          run-id: ${{ github.event.inputs.deploy_run_id || github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Collect packages to deploy
         run: |
@@ -225,4 +235,3 @@ jobs:
         run: |
           host=$(echo "${{ secrets.HETZNER_HOST }}" | cut -d@ -f2)
           ssh -i ~/.ssh/id_deploy gha@${host} update-aarch64-database
-
