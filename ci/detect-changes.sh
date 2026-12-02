@@ -9,6 +9,14 @@
 
 set -euo pipefail
 
+# In the workflows this runs in an archlinux container as root, while the checkout belongs to
+# the runner's user: git refuses the repository ("detected dubious ownership"), and every git
+# command below fails, so no change is ever detected. actions/checkout marks the directory as
+# safe only in a temporary HOME, gone after its step: mark it again for this step.
+if [[ -n "${GITHUB_WORKSPACE:-}" ]]; then
+  git config --global --add safe.directory "$GITHUB_WORKSPACE"
+fi
+
 # ── Packages that are aarch64-only — skip on x86_64 CI ───────────────────────
 AARCH64_ONLY=(
   astroarch-onboarding
