@@ -1,7 +1,7 @@
 # Maintainer: Antonio Rojas <arojas@archlinux.org>
 
 pkgname=stellarsolver
-pkgver=2.8
+pkgver=2.9
 pkgrel=1
 pkgdesc='The cross platform Sextractor and Astrometry.net-Based internal astrometric solver'
 arch=(x86_64 aarch64)
@@ -16,12 +16,7 @@ depends=(cfitsio
 makedepends=(cmake
              git)
 source=(git+https://github.com/rlancaste/stellarsolver#tag=$pkgver)
-sha256sums=('bb0e5324e6eac61c55a453c1c411db6c00eb947a923eb448c0512e7689d18ad5')
-
-prepare() {
-  cd $pkgname
-  git cherry-pick -n e8d809b183d1f752cd683e1dcad02678cac552f0 # Fix build with Qt 6.9
-}
+sha256sums=('c742f075a6a87d1b40b989b0f2cfa86a489468a8dca3d04a49080d25357b097f')
 
 build() {
   cmake -B build -S $pkgname \
