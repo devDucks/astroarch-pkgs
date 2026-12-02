@@ -1,11 +1,11 @@
 # Maintainer: Mattia Procopio (astro.matto) <matto.astro at gmail dot com>
 pkgname=astroarch-tools
-pkgver=0.2.2
+pkgver=0.2.3
 pkgrel=1
-pkgdesc="AstroArch configuration tools: control center, backup, language, services and software installer"
+pkgdesc="AstroArch configuration tools: control center, backup, language, services, software installer and Pi monitor"
 arch=(x86_64 aarch64)
 url=https://github.com/devDucks/astroarch-tools
-license=(MIT GPL-3.0-or-later)
+license=(MIT GPL-3.0-or-later LGPL-3.0-or-later)   # LGPL: the Pi monitor's icons, from Breeze
 depends=(
     gcc-libs
     glibc
@@ -36,12 +36,14 @@ depends=(
     cifs-utils
     acl
 )
+# Pi monitor: vcgencmd, and the udev rule that lets the desktop user (group video) use /dev/vcio
+depends_aarch64=(raspberrypi-utils)
 makedepends=(cargo qt6-tools)
 optdepends=(
     'konsole: run update-astroarch, AstroMonitor and the services from the Control Center'
     'paru: install AUR packages from the software installer'
     'plasma-nm: network and hotspot settings opened by the Control Center'
-    'plasma-workspace: user password settings opened by the Control Center'
+    'plasma-workspace: user password settings opened by the Control Center, the Pi monitor widget'
     'plasma-desktop: date and time settings opened by the Control Center'
     'nfs-utils: data backup to an NFS network folder'
 )
@@ -49,7 +51,7 @@ optdepends=(
 _assets=0.1.0   # Icons of the launchers (devDucks/astroarch-assets)
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz"
         "astroarch-assets-${_assets}.tar.gz::https://github.com/devDucks/astroarch-assets/archive/refs/tags/v${_assets}.tar.gz")
-sha256sums=('8e599392fd0c69c158b3e65a1138b39420cfa10b886841d3f08fc2e366220b38'
+sha256sums=('0e1f0f8777565c1a25d3e4a3cc96a68bcc7789501303022259b8c5f55eca3b39'
             '47460cca6b215b5951005eba3b2de828f6e516a3bb4ccc59c388f98f1586a7c5')
 
 prepare() {
@@ -112,6 +114,23 @@ package() {
                 ${pkgdir}/usr/share/icons/hicolor/${_size}x${_size}/apps/org.astroarch.${_tool}.svg
         done
     done
+
+    # Pi monitor: the daemon (a user service of the desktop session, enabled for every user;
+    # the unit itself keeps it out of the kiosk session), its Plasma widget and
+    # the alert icons. @BIN@ = the binary's path, in the widget's backend and in the unit
+    local _pm=crates/astroarch-pi-monitor
+    install -Dm755 target/release/astroarch-pi-monitor -t ${pkgdir}/usr/bin/
+    local _plasmoid=${pkgdir}/usr/share/plasma/plasmoids/org.astroarch.pimonitor _file
+    for _file in $(cd ${_pm}/plasmoid/org.astroarch.pimonitor && find . -type f); do
+        install -Dm644 ${_pm}/plasmoid/org.astroarch.pimonitor/${_file} ${_plasmoid}/${_file}
+    done
+    sed -i 's|@BIN@|/usr/bin/astroarch-pi-monitor|' ${_plasmoid}/contents/ui/Backend.qml
+    install -Dm644 ${_pm}/icons/*.svg -t ${pkgdir}/usr/share/icons/hicolor/scalable/status/
+    sed 's|@BIN@|/usr/bin/astroarch-pi-monitor|' ${_pm}/systemd/astroarch-pi-monitor.service \
+        > astroarch-pi-monitor.service
+    install -Dm644 astroarch-pi-monitor.service -t ${pkgdir}/usr/lib/systemd/user/
+    install -d ${pkgdir}/usr/lib/systemd/user/graphical-session.target.wants
+    ln -s ../astroarch-pi-monitor.service ${pkgdir}/usr/lib/systemd/user/graphical-session.target.wants/
 
     install -Dm644 LICENSE -t ${pkgdir}/usr/share/licenses/${pkgname}/
 }
