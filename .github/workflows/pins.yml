@@ -1,14 +1,73 @@
 name: Build pins (aarch64)
 
+# pins-opencv (private OpenCV + OpenCvSharpExtern) is slow to build and rarely changes, so it is
+# only rebuilt when packages/pins-opencv/** changes or on demand. The pins job then uses the
+# package from this run's artifact, or from the AstroArch repository when it was not rebuilt.
+
 on:
   push:
     paths:
       - 'packages/pins/**'
+      - 'packages/pins-opencv/**'
   workflow_dispatch:
+    inputs:
+      build_opencv:
+        description: 'Also rebuild pins-opencv (slow)'
+        type: boolean
+        default: false
 
 jobs:
+  detect:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      opencv: ${{ steps.d.outputs.opencv }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - id: d
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "opencv=${{ inputs.build_opencv }}" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only HEAD~1 HEAD | grep -q '^packages/pins-opencv/'; then
+            echo "opencv=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "opencv=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-pins-opencv:
+    name: Build pins-opencv
+    needs: detect
+    if: needs.detect.outputs.opencv == 'true'
+    runs-on: [self-hosted]
+    container:
+      image: ghcr.io/devducks/archlinuxarm:latest
+    timeout-minutes: 180
+    steps:
+      - name: bootstrap
+        run: pacman-key --init && pacman-key --populate archlinuxarm && pacman -Syu --noconfirm
+
+      - uses: actions/checkout@v4
+
+      - name: Build pins-opencv
+        run: bash ci/build-package.sh pins-opencv
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-pins-opencv
+          path: packages/pins-opencv/*.pkg.tar.xz
+          if-no-files-found: error
+          retention-days: 14
+
   build-pins:
     name: Build pins
+    needs: [detect, build-pins-opencv]
+    # build-pins-opencv is skipped when OpenCV did not change. A plain "needs" would then skip
+    # this job too, hence the explicit condition.
+    if: ${{ !cancelled() && needs.detect.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.build-pins-opencv.result) }}
     runs-on: [self-hosted]
     container:
       image: ghcr.io/devducks/archlinuxarm:latest
@@ -21,7 +80,7 @@ jobs:
 
       - name: Download dotnet packages
         run: |
-          mkdir -p /tmp/dotnet-pkgs
+          mkdir -p /tmp/local-pkgs
           base=http://astroarch.astromatto.com:9000/aarch64
           for pkg in \
             dotnet-host-bin-10.0.5.sdk201-1-aarch64.pkg.tar.xz \
@@ -31,12 +90,21 @@ jobs:
             aspnet-targeting-pack-bin-10.0.5.sdk201-1-aarch64.pkg.tar.xz \
             dotnet-sdk-bin-10.0.5.sdk201-1-aarch64.pkg.tar.xz
           do
-            curl -fL -o "/tmp/dotnet-pkgs/${pkg}" "${base}/${pkg}"
+            curl -fL -o "/tmp/local-pkgs/${pkg}" "${base}/${pkg}"
           done
+
+      # Only present when pins-opencv was rebuilt in this run; otherwise pins-opencv is resolved
+      # from the AstroArch repository configured in the build container.
+      - name: Download pins-opencv artifact
+        if: needs.build-pins-opencv.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: pkg-pins-opencv
+          path: /tmp/local-pkgs/
 
       - name: Build pins
         env:
-          LOCAL_PKG_DIR: /tmp/dotnet-pkgs
+          LOCAL_PKG_DIR: /tmp/local-pkgs
         run: bash ci/build-package.sh pins
 
       - name: Upload artifact

@@ -14,6 +14,15 @@ X86_64_ONLY=(
   # none currently
 )
 
+# ── Packages built by their own workflow — skip in the generic matrix ────────
+# pins and pins-opencv need extra setup (local .NET packages, long timeouts, build order):
+# see .github/workflows/pins.yml. Without this, a change to packages/pins/** would also start
+# a second, doomed build of pins in the generic matrix job.
+BUILT_BY_OWN_WORKFLOW=(
+  pins
+  pins-opencv
+)
+
 # ── cmake-python-distributions must be built before simplejpeg ───────────────
 CMAKE_DEP_DIR="cmake-python-distributions"
 
@@ -29,6 +38,14 @@ is_x86_64_only() {
   local pkg="$1"
   for skip in "${X86_64_ONLY[@]}"; do
     [[ "$skip" == "$pkg" ]] && return 0
+  done
+  return 1
+}
+
+is_built_by_own_workflow() {
+  local pkg="$1"
+  for own in "${BUILT_BY_OWN_WORKFLOW[@]}"; do
+    [[ "$own" == "$pkg" ]] && return 0
   done
   return 1
 }
@@ -140,6 +157,11 @@ has_rpicam=false
 for pkg in "${CHANGED_PKGS[@]}"; do
   if is_x86_64_only "$pkg"; then
     echo "Skipping x86_64-only package: $pkg" >&2
+    continue
+  fi
+
+  if is_built_by_own_workflow "$pkg"; then
+    echo "Skipping $pkg: built by its own workflow" >&2
     continue
   fi
 
