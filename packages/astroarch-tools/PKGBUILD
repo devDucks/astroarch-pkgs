@@ -39,6 +39,9 @@ depends=(
 # Pi monitor: vcgencmd, and the udev rule that lets the desktop user (group video) use /dev/vcio
 depends_aarch64=(raspberrypi-utils)
 makedepends=(cargo qt6-tools)
+# No LTO: makepkg's -flto=auto makes the C++ of cxx-qt GCC LTO objects, which the lld
+# of Arch's x86_64 Rust cannot read (undefined cxx-qt-lib symbols); aarch64 links with ld
+options=(!lto)
 optdepends=(
     'konsole: run update-astroarch, AstroMonitor and the services from the Control Center'
     'paru: install AUR packages from the software installer'
