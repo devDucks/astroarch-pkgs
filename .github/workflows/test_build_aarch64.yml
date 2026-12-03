@@ -191,15 +191,19 @@ jobs:
           retention-days: 14
 
   # ─── Step 3: Deploy to the Pacman repository ────────────────────────────────
-  # Runs only when ALL matrix builds have succeeded.
+  # Manual only: a push builds and tests, it never publishes.
+  # The matrix builds packages in parallel with no dependency order, so a version bump such as
+  # indi-3rdparty-* would be built against the libindi already in the repository and could
+  # overwrite correctly ordered packages. Dependency chains are published by indi.yml and
+  # kstars.yml; use deploy_run_id here only for independent packages.
   # Uses the same secrets and the same server-side procedure as upload.yml and
   # update-db.yml (HETZNER_SSH / HETZNER_HOST, then update-aarch64-database).
   deploy:
     name: Deploy to Pacman repository
     needs: build
-    # Normal run: only after every build succeeded. With deploy_run_id the build is skipped on
-    # purpose, so the job must not be skipped with it (a plain "needs" would skip it).
-    if: ${{ !cancelled() && (needs.build.result == 'success' || github.event.inputs.deploy_run_id != '') }}
+    # With deploy_run_id the build is skipped on purpose, so the job must not be skipped with it
+    # (a plain "needs" would skip it).
+    if: ${{ !cancelled() && github.event.inputs.deploy_run_id != '' }}
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts
@@ -235,3 +239,4 @@ jobs:
         run: |
           host=$(echo "${{ secrets.HETZNER_HOST }}" | cut -d@ -f2)
           ssh -i ~/.ssh/id_deploy gha@${host} update-aarch64-database
+
