@@ -141,9 +141,25 @@ class Graph:
                     todo.append(nxt)
         return result
 
+    def ancestors(self, pkg):
+        """Every local package that `pkg` needs, directly or through other local packages."""
+        result, todo = set(), list(self.deps[pkg])
+        while todo:
+            dep = todo.pop()
+            if dep not in result:
+                result.add(dep)
+                todo.extend(self.deps.get(dep, ()))
+        return result
+
     def levels(self, selected):
-        """Split `selected` into levels; edges only count between members of the set."""
-        local = {p: self.deps[p] & selected for p in selected}
+        """Split `selected` into levels; edges only count between members of the set.
+
+        A package gets every member of the set it needs, directly or not, as local dependencies:
+        indi-3rdparty-drivers-git needs indi-3rdparty-libs-git, which needs libindi. Installing
+        only the direct one would let pacman take libindi from the repositories (the stable one,
+        or an older published version) instead of the libindi-git built in the same run.
+        """
+        local = {p: self.ancestors(p) & selected for p in selected}
         level = {}
         remaining = set(selected)
         current = 0
