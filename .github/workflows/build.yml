@@ -11,17 +11,15 @@ name: Build and publish packages
 # * publish (upload.yml): per architecture, only when EVERY build of that architecture
 #   succeeded, one writer at a time, never overwriting a published file.
 #
-# A push builds on every branch but only publishes from main. Manual runs publish only when
-# asked to. weekly-git.yml calls this workflow too.
+# For now this workflow runs only by hand (or when called by another workflow): the older
+# build workflows still run on push. It publishes only when "publish" is ticked, and
+# upload.yml publishes only builds of main.
 
 on:
-  push:
-    paths:
-      - 'packages/**'
   workflow_dispatch:
     inputs:
       packages:
-        description: 'Space-separated package directories, or "all" (blank: detect from the last push)'
+        description: 'Space-separated package directories, or "all" (blank: the packages changed by the last commit)'
         required: false
         default: ''
       arch:
@@ -130,10 +128,16 @@ jobs:
       arch: x86_64
       matrices: ${{ needs.plan.outputs.matrices_x86_64 }}
 
+  # The self-hosted aarch64 runners share one small machine (4 GB RAM): two runs of this
+  # workflow must not build there at the same time. The second run waits; GitHub keeps only
+  # one run waiting per group, so a third one replaces it (start it again later).
   build-aarch64:
     name: Build [aarch64]
     needs: plan
     if: ${{ needs.plan.outputs.has_aarch64 == 'true' && needs.plan.outputs.aarch64_builder == 'native' }}
+    concurrency:
+      group: astromatto-aarch64-native
+      cancel-in-progress: false
     uses: ./.github/workflows/build-arch.yml
     with:
       arch: aarch64
@@ -152,7 +156,7 @@ jobs:
   publish-x86_64:
     name: Publish [x86_64]
     needs: build-x86_64
-    if: ${{ needs.build-x86_64.result == 'success' && (inputs.publish == true || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+    if: ${{ needs.build-x86_64.result == 'success' && inputs.publish == true }}
     uses: ./.github/workflows/upload.yml
     with:
       run_id: ${{ github.run_id }}
@@ -165,7 +169,7 @@ jobs:
   publish-aarch64:
     name: Publish [aarch64]
     needs: [build-aarch64, build-aarch64-qemu]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.build-aarch64.result == 'success' || needs.build-aarch64-qemu.result == 'success') && (inputs.publish == true || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.build-aarch64.result == 'success' || needs.build-aarch64-qemu.result == 'success') && inputs.publish == true }}
     uses: ./.github/workflows/upload.yml
     with:
       run_id: ${{ github.run_id }}
