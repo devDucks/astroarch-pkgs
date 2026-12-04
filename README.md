@@ -10,3 +10,7 @@ Archlinux maintained packages for astrophotography
  - python-v4l2
  - simplejpeg
  - websockify
+
+## CI
+
+Builds, dependency order and publishing to the repository are described in [ci/README.md](ci/README.md).
