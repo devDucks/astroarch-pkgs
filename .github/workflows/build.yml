@@ -11,9 +11,9 @@ name: Build and publish packages
 # * publish (upload.yml): per architecture, only when EVERY build of that architecture
 #   succeeded, one writer at a time, never overwriting a published file.
 #
-# For now this workflow runs only by hand (or when called by another workflow): the older
-# build workflows still run on push. It publishes only when "publish" is ticked, and
-# upload.yml publishes only builds of main.
+# It runs by hand, or when called by weekly-git.yml; nothing builds on push (Mattia triggers
+# builds by hand). It publishes only when "publish" is ticked, and upload.yml publishes only
+# builds of main.
 
 on:
   workflow_dispatch:
@@ -93,7 +93,7 @@ jobs:
       matrices_aarch64: ${{ steps.plan.outputs.matrices_aarch64 }}
       aarch64_builder:  ${{ steps.plan.outputs.aarch64_builder }}
     steps:
-      # Full history: a push can carry several commits, and all of them must be considered
+      # Full history, for plan.py to diff the last commit (or a range of commits)
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

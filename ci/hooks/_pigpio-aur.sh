@@ -3,7 +3,7 @@
 # aarch64. Runs as root inside the build container, from the repository root.
 set -euo pipefail
 [[ "$(uname -m)" == "aarch64" ]] || exit 0
-# Already installed (the older indi.yml and weekly-git.yml install it before the build)
+# Already installed: nothing to do
 pacman -Q pigpio >/dev/null 2>&1 && exit 0
 
 pacman -S --noconfirm --noprogressbar --needed git base-devel sudo

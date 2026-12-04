@@ -9,8 +9,9 @@ name: Weekly -git builds
 # one-writer-at-a-time rule all come from build.yml. fxload and stellarsolver are not rebuilt:
 # they are taken from [astromatto] like any dependency that did not change.
 #
-# The -git packages are rebuilt under the same version when upstream did not move, so they
-# are published with overwrite.
+# When upstream did not move, a -git package is rebuilt under the same version, so its file
+# name is already on the server: upload.yml skips it (replacing it would break the checksum
+# of clients that cached it) and publishes only what is new.
 
 on:
   schedule:
@@ -53,6 +54,5 @@ jobs:
       packages: libindi-git indi-3rdparty-libs-git indi-3rdparty-drivers-git kstars-git
       arch: ${{ inputs.arch || 'both' }}
       publish: ${{ github.event_name == 'schedule' || inputs.publish }}
-      overwrite: true
       aarch64_builder: ${{ inputs.aarch64_builder || 'auto' }}
     secrets: inherit
