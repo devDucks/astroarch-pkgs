@@ -6,9 +6,13 @@ on:
         description: 'Run ID of the build workflow to upload from'
         required: true
       arch:
-        description: 'Target architecture (x86_64 or aarch64)'
+        description: 'Target architecture'
         required: false
         default: 'x86_64'
+        type: choice
+        options:
+          - x86_64
+          - aarch64
       packages:
         description: 'Space-separated package names to upload (leave blank to upload all artifacts)'
         required: false
@@ -56,6 +60,26 @@ jobs:
       group: astromatto-repo-${{ inputs.arch }}
       cancel-in-progress: false
     steps:
+      # Only builds of main reach the repository: this workflow must run from main, and so must
+      # the build run whose artifacts it uploads (a manual upload of a feature branch run, or a
+      # manual run started on a branch, is refused).
+      - name: Only publish builds of main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::Publishing runs only from main (this run: ${GITHUB_REF})"
+            exit 1
+          fi
+          read -r branch repo < <(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}" \
+            --jq '[.head_branch, .head_repository.full_name] | @tsv')
+          if [ "${branch}" != "main" ] || [ "${repo}" != "${GITHUB_REPOSITORY}" ]; then
+            echo "::error::Run ${RUN_ID} built ${repo}:${branch}, not ${GITHUB_REPOSITORY}:main: not published"
+            exit 1
+          fi
+
       - name: Download all package artifacts
         uses: actions/download-artifact@v4
         with:
@@ -65,10 +89,13 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Collect packages to upload
+        env:
+          ARCH: ${{ inputs.arch }}
+          PACKAGES: ${{ inputs.packages }}
         run: |
           mkdir -p ./packages
-          arch="${{ inputs.arch }}"
-          if [ -z "${{ inputs.packages }}" ]; then
+          arch="${ARCH}"
+          if [ -z "${PACKAGES}" ]; then
             # Upload all: prefer arch-suffixed artifacts (kstars/indi workflows),
             # fall back to artifacts without an arch suffix (legacy).
             # Copy arch-specific ones first, then plain ones (without overwriting).
@@ -77,7 +104,7 @@ jobs:
               ! -path "*-x86_64/*" ! -path "*-aarch64/*" \
               -exec cp -n {} ./packages/ \;
           else
-            for pkg in ${{ inputs.packages }}; do
+            for pkg in ${PACKAGES}; do
               # Try the arch-specific artifact first (build.yml)
               if [ -d "./artifacts/pkg-${pkg}-${arch}" ]; then
                 cp "./artifacts/pkg-${pkg}-${arch}"/*.pkg.tar.* ./packages/
@@ -96,43 +123,61 @@ jobs:
           ls ./packages/
 
       - name: Set up SSH key
+        env:
+          HETZNER_SSH: ${{ secrets.HETZNER_SSH }}
+          HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
         run: |
           mkdir -p ~/.ssh
-          echo "${{ secrets.HETZNER_SSH }}" > ~/.ssh/id_deploy
+          echo "${HETZNER_SSH}" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -H $(echo "${{ secrets.HETZNER_HOST }}" | cut -d@ -f2) >> ~/.ssh/known_hosts 2>/dev/null || true
+          ssh-keyscan -H "$(echo "${HETZNER_HOST}" | cut -d@ -f2)" >> ~/.ssh/known_hosts 2>/dev/null || true
 
-      # A package file that is already published must never be silently replaced: clients that
-      # have it cached would fail the checksum of the new file. Publish a new pkgver/pkgrel, or
-      # run again with overwrite (the weekly -git rebuilds do).
-      - name: Refuse to overwrite published files
+      # A package file that is already published must never be replaced: clients that have it
+      # cached would fail the checksum of the new file. Such files are skipped with a warning
+      # (e.g. libindi rebuilt at the same version next to a new indi-3rdparty-drivers), and the
+      # rest is published. Publish a new pkgver/pkgrel to replace a package. overwrite skips
+      # this check.
+      - name: Skip files that are already published
         if: ${{ !inputs.overwrite }}
+        env:
+          ARCH: ${{ inputs.arch }}
+          HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
         run: |
           set -euo pipefail
-          rsync -e "ssh -i ~/.ssh/id_deploy" --list-only \
-            "${{ secrets.HETZNER_HOST }}:astromatto-repo/${{ inputs.arch }}/" \
+          rsync -e "ssh -i ~/.ssh/id_deploy" --list-only "${HETZNER_HOST}:astromatto-repo/${ARCH}/" \
             | awk '{print $NF}' | sort > /tmp/published.txt
-          ls -1 ./packages | sort > /tmp/new.txt
-          clash=$(comm -12 /tmp/published.txt /tmp/new.txt)
-          if [ -n "$clash" ]; then
-            echo "These files are already published for ${{ inputs.arch }}:"
-            echo "$clash"
-            echo "Bump pkgver/pkgrel, or run again with overwrite."
-            exit 1
+          find ./packages -mindepth 1 -maxdepth 1 -printf '%f\n' | sort > /tmp/new.txt
+          comm -12 /tmp/published.txt /tmp/new.txt > /tmp/clash.txt
+          while read -r f; do
+            echo "::warning::${f} is already published for ${ARCH}: skipped (bump pkgver/pkgrel to replace it)"
+            rm -f "./packages/${f}"
+          done < /tmp/clash.txt
+          echo "Packages to upload after the check:"
+          ls ./packages/
+
+      - name: Anything left to publish?
+        id: left
+        run: |
+          if [ -n "$(ls -A ./packages)" ]; then
+            echo "any=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Nothing new to publish: every package file is already on the server"
+            echo "any=false" >> "$GITHUB_OUTPUT"
           fi
 
       # --delay-updates puts the files in place at the end of the transfer
       - name: Push to Hetzner
+        if: steps.left.outputs.any == 'true'
         run: |
           rsync -avz --delay-updates -e "ssh -i ~/.ssh/id_deploy" \
             ./packages/ ${{ secrets.HETZNER_HOST }}:astromatto-repo/${{ inputs.arch }}
 
       - name: Update the repository database
-        if: ${{ inputs.update_db }}
+        if: ${{ inputs.update_db && steps.left.outputs.any == 'true' }}
         run: |
           host=$(echo "${{ secrets.HETZNER_HOST }}" | cut -d@ -f2)
           if [ "${{ inputs.arch }}" = "aarch64" ]; then
-            ssh -i ~/.ssh/id_deploy gha@${host} update-aarch64-database
+            ssh -i ~/.ssh/id_deploy "gha@${host}" update-aarch64-database
           else
-            ssh -i ~/.ssh/id_deploy gha@${host} update-x64-database
+            ssh -i ~/.ssh/id_deploy "gha@${host}" update-x64-database
           fi
