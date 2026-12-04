@@ -1,0 +1,137 @@
+name: Build aarch64 under QEMU (fallback)
+
+# Fallback for build-arch.yml when the native aarch64 runner is not available: the same levels,
+# the same build script, but on a GitHub-hosted runner with QEMU emulation. Selected with the
+# aarch64_builder input of build.yml, or for every push with the repository variable
+# AARCH64_BUILDER=qemu (Settings > Secrets and variables > Actions > Variables).
+#
+# Limits: emulation is several times slower than the native runner (libindi took 2 h 49), and a
+# GitHub-hosted job stops after 6 hours. The heaviest packages (kstars, pins-opencv) may not fit.
+
+on:
+  workflow_call:
+    inputs:
+      matrices:
+        description: 'JSON array from ci/plan.py: one {"include": [...]} per dependency level'
+        type: string
+        required: true
+
+jobs:
+  level0:
+    name: "Build ${{ matrix.package }} [aarch64, QEMU]"
+    if: ${{ fromJSON(inputs.matrices)[0] != null }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(inputs.matrices)[0] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/build-package
+        with:
+          package: ${{ matrix.package }}
+          arch: aarch64
+          deps: ${{ matrix.deps }}
+          qemu: 'true'
+
+  level1:
+    name: "Build ${{ matrix.package }} [aarch64, QEMU]"
+    needs: level0
+    if: ${{ fromJSON(inputs.matrices)[1] != null }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(inputs.matrices)[1] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/build-package
+        with:
+          package: ${{ matrix.package }}
+          arch: aarch64
+          deps: ${{ matrix.deps }}
+          qemu: 'true'
+
+  level2:
+    name: "Build ${{ matrix.package }} [aarch64, QEMU]"
+    needs: level1
+    if: ${{ fromJSON(inputs.matrices)[2] != null }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(inputs.matrices)[2] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/build-package
+        with:
+          package: ${{ matrix.package }}
+          arch: aarch64
+          deps: ${{ matrix.deps }}
+          qemu: 'true'
+
+  level3:
+    name: "Build ${{ matrix.package }} [aarch64, QEMU]"
+    needs: level2
+    if: ${{ fromJSON(inputs.matrices)[3] != null }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(inputs.matrices)[3] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/build-package
+        with:
+          package: ${{ matrix.package }}
+          arch: aarch64
+          deps: ${{ matrix.deps }}
+          qemu: 'true'
+
+  level4:
+    name: "Build ${{ matrix.package }} [aarch64, QEMU]"
+    needs: level3
+    if: ${{ fromJSON(inputs.matrices)[4] != null }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(inputs.matrices)[4] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/build-package
+        with:
+          package: ${{ matrix.package }}
+          arch: aarch64
+          deps: ${{ matrix.deps }}
+          qemu: 'true'
+
+  level5:
+    name: "Build ${{ matrix.package }} [aarch64, QEMU]"
+    needs: level4
+    if: ${{ fromJSON(inputs.matrices)[5] != null }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(inputs.matrices)[5] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/build-package
+        with:
+          package: ${{ matrix.package }}
+          arch: aarch64
+          deps: ${{ matrix.deps }}
+          qemu: 'true'

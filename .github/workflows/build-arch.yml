@@ -1,0 +1,150 @@
+name: Build one architecture
+
+# Called by build.yml, once per architecture. Builds the packages of the plan level by level:
+# every package of level N only starts when all of level N-1 succeeded, and receives the
+# packages it needs from the artifacts of the earlier levels (never from a stale repository).
+#
+# ci/plan.py computes the levels from the PKGBUILDs. If it reports more levels than there are
+# jobs below, copy the last job, increment its number and raise MAX_LEVELS in ci/plan.py.
+#
+# aarch64 builds natively on the self-hosted runner, one package at a time: the runners share
+# one small machine (see the disk space notes in weekly-git.yml). To change the builder,
+# edit "runs-on" and "image" below: they are the only place.
+
+on:
+  workflow_call:
+    inputs:
+      arch:
+        description: x86_64 or aarch64
+        type: string
+        required: true
+      matrices:
+        description: 'JSON array from ci/plan.py: one {"include": [...]} per dependency level'
+        type: string
+        required: true
+
+jobs:
+  level0:
+    name: "Build ${{ matrix.package }} [${{ inputs.arch }}]"
+    if: ${{ fromJSON(inputs.matrices)[0] != null }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ inputs.arch == 'aarch64' && 1 || 4 }}
+      matrix: ${{ fromJSON(inputs.matrices)[0] }}
+    runs-on: ${{ inputs.arch == 'aarch64' && fromJSON('["self-hosted"]') || 'ubuntu-latest' }}
+    container:
+      image: ${{ inputs.arch == 'aarch64' && 'ghcr.io/devducks/archlinuxarm:latest' || 'archlinux:latest' }}
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/build-package
+        with:
+          package: ${{ matrix.package }}
+          arch: ${{ inputs.arch }}
+          deps: ${{ matrix.deps }}
+
+  level1:
+    name: "Build ${{ matrix.package }} [${{ inputs.arch }}]"
+    needs: level0
+    if: ${{ fromJSON(inputs.matrices)[1] != null }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ inputs.arch == 'aarch64' && 1 || 4 }}
+      matrix: ${{ fromJSON(inputs.matrices)[1] }}
+    runs-on: ${{ inputs.arch == 'aarch64' && fromJSON('["self-hosted"]') || 'ubuntu-latest' }}
+    container:
+      image: ${{ inputs.arch == 'aarch64' && 'ghcr.io/devducks/archlinuxarm:latest' || 'archlinux:latest' }}
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/build-package
+        with:
+          package: ${{ matrix.package }}
+          arch: ${{ inputs.arch }}
+          deps: ${{ matrix.deps }}
+
+  level2:
+    name: "Build ${{ matrix.package }} [${{ inputs.arch }}]"
+    needs: level1
+    if: ${{ fromJSON(inputs.matrices)[2] != null }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ inputs.arch == 'aarch64' && 1 || 4 }}
+      matrix: ${{ fromJSON(inputs.matrices)[2] }}
+    runs-on: ${{ inputs.arch == 'aarch64' && fromJSON('["self-hosted"]') || 'ubuntu-latest' }}
+    container:
+      image: ${{ inputs.arch == 'aarch64' && 'ghcr.io/devducks/archlinuxarm:latest' || 'archlinux:latest' }}
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/build-package
+        with:
+          package: ${{ matrix.package }}
+          arch: ${{ inputs.arch }}
+          deps: ${{ matrix.deps }}
+
+  level3:
+    name: "Build ${{ matrix.package }} [${{ inputs.arch }}]"
+    needs: level2
+    if: ${{ fromJSON(inputs.matrices)[3] != null }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ inputs.arch == 'aarch64' && 1 || 4 }}
+      matrix: ${{ fromJSON(inputs.matrices)[3] }}
+    runs-on: ${{ inputs.arch == 'aarch64' && fromJSON('["self-hosted"]') || 'ubuntu-latest' }}
+    container:
+      image: ${{ inputs.arch == 'aarch64' && 'ghcr.io/devducks/archlinuxarm:latest' || 'archlinux:latest' }}
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/build-package
+        with:
+          package: ${{ matrix.package }}
+          arch: ${{ inputs.arch }}
+          deps: ${{ matrix.deps }}
+
+  level4:
+    name: "Build ${{ matrix.package }} [${{ inputs.arch }}]"
+    needs: level3
+    if: ${{ fromJSON(inputs.matrices)[4] != null }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ inputs.arch == 'aarch64' && 1 || 4 }}
+      matrix: ${{ fromJSON(inputs.matrices)[4] }}
+    runs-on: ${{ inputs.arch == 'aarch64' && fromJSON('["self-hosted"]') || 'ubuntu-latest' }}
+    container:
+      image: ${{ inputs.arch == 'aarch64' && 'ghcr.io/devducks/archlinuxarm:latest' || 'archlinux:latest' }}
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/build-package
+        with:
+          package: ${{ matrix.package }}
+          arch: ${{ inputs.arch }}
+          deps: ${{ matrix.deps }}
+
+  level5:
+    name: "Build ${{ matrix.package }} [${{ inputs.arch }}]"
+    needs: level4
+    if: ${{ fromJSON(inputs.matrices)[5] != null }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ inputs.arch == 'aarch64' && 1 || 4 }}
+      matrix: ${{ fromJSON(inputs.matrices)[5] }}
+    runs-on: ${{ inputs.arch == 'aarch64' && fromJSON('["self-hosted"]') || 'ubuntu-latest' }}
+    container:
+      image: ${{ inputs.arch == 'aarch64' && 'ghcr.io/devducks/archlinuxarm:latest' || 'archlinux:latest' }}
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/build-package
+        with:
+          package: ${{ matrix.package }}
+          arch: ${{ inputs.arch }}
+          deps: ${{ matrix.deps }}

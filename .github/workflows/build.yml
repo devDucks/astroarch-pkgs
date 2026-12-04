@@ -1,0 +1,175 @@
+name: Build and publish packages
+
+# The single path from a change in packages/ to the [astromatto] repository:
+#
+#   plan  ->  build in dependency order (per architecture)  ->  upload  ->  update the database
+#
+# * plan (ci/plan.py): which packages to build, and in which order, from the PKGBUILDs.
+# * build (build-arch.yml): level by level; a package gets what it needs from the earlier
+#   levels of the same run, and from [astromatto] for anything that is not rebuilt.
+#   aarch64 builds on the native runner; build-arch-qemu.yml is the QEMU fallback.
+# * publish (upload.yml): per architecture, only when EVERY build of that architecture
+#   succeeded, one writer at a time, never overwriting a published file.
+#
+# A push builds on every branch but only publishes from main. Manual runs publish only when
+# asked to. weekly-git.yml calls this workflow too.
+
+on:
+  push:
+    paths:
+      - 'packages/**'
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: 'Space-separated package directories, or "all" (blank: detect from the last push)'
+        required: false
+        default: ''
+      arch:
+        description: 'Architecture to build'
+        required: false
+        default: 'both'
+        type: choice
+        options:
+          - both
+          - x86_64
+          - aarch64
+      dependents:
+        description: 'Also rebuild everything that depends on these packages'
+        required: false
+        default: false
+        type: boolean
+      publish:
+        description: 'Upload the packages and update the database'
+        required: false
+        default: false
+        type: boolean
+      overwrite:
+        description: 'Allow replacing package files that are already published'
+        required: false
+        default: false
+        type: boolean
+      aarch64_builder:
+        description: 'aarch64 builder: auto = repository variable AARCH64_BUILDER, else native'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - native
+          - qemu
+  workflow_call:
+    inputs:
+      packages:
+        type: string
+        required: false
+        default: ''
+      arch:
+        type: string
+        required: false
+        default: 'both'
+      dependents:
+        type: boolean
+        required: false
+        default: false
+      publish:
+        type: boolean
+        required: false
+        default: false
+      overwrite:
+        type: boolean
+        required: false
+        default: false
+      aarch64_builder:
+        type: string
+        required: false
+        default: 'auto'
+
+jobs:
+  plan:
+    name: Plan the build
+    runs-on: ubuntu-latest
+    outputs:
+      has_x86_64:       ${{ steps.plan.outputs.has_x86_64 }}
+      has_aarch64:      ${{ steps.plan.outputs.has_aarch64 }}
+      matrices_x86_64:  ${{ steps.plan.outputs.matrices_x86_64 }}
+      matrices_aarch64: ${{ steps.plan.outputs.matrices_aarch64 }}
+      aarch64_builder:  ${{ steps.plan.outputs.aarch64_builder }}
+    steps:
+      # Full history: a push can carry several commits, and all of them must be considered
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Plan
+        id: plan
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          PACKAGES: ${{ inputs.packages }}
+          ARCH: ${{ inputs.arch || 'both' }}
+          DEPENDENTS: ${{ inputs.dependents }}
+          INPUT_BUILDER: ${{ inputs.aarch64_builder }}
+          VAR_BUILDER: ${{ vars.AARCH64_BUILDER }}
+        run: |
+          builder="${INPUT_BUILDER:-auto}"
+          [ "${builder}" = "auto" ] && builder="${VAR_BUILDER:-native}"
+          case "${builder}" in
+            native|qemu) ;;
+            *) echo "::error::aarch64 builder must be native or qemu, got '${builder}'"; exit 1 ;;
+          esac
+          args=(--arch "${ARCH}" --sha "${GITHUB_SHA}" --aarch64-builder "${builder}")
+          [ -n "${PACKAGES}" ] && args+=(--packages "${PACKAGES}")
+          [ "${DEPENDENTS}" = "true" ] && args+=(--dependents)
+          python3 ci/plan.py "${args[@]}"
+
+  build-x86_64:
+    name: Build [x86_64]
+    needs: plan
+    if: needs.plan.outputs.has_x86_64 == 'true'
+    uses: ./.github/workflows/build-arch.yml
+    with:
+      arch: x86_64
+      matrices: ${{ needs.plan.outputs.matrices_x86_64 }}
+
+  build-aarch64:
+    name: Build [aarch64]
+    needs: plan
+    if: ${{ needs.plan.outputs.has_aarch64 == 'true' && needs.plan.outputs.aarch64_builder == 'native' }}
+    uses: ./.github/workflows/build-arch.yml
+    with:
+      arch: aarch64
+      matrices: ${{ needs.plan.outputs.matrices_aarch64 }}
+
+  build-aarch64-qemu:
+    name: Build [aarch64, QEMU]
+    needs: plan
+    if: ${{ needs.plan.outputs.has_aarch64 == 'true' && needs.plan.outputs.aarch64_builder == 'qemu' }}
+    uses: ./.github/workflows/build-arch-qemu.yml
+    with:
+      matrices: ${{ needs.plan.outputs.matrices_aarch64 }}
+
+  # One publish job per architecture: the two repositories are independent, and each one is
+  # all or nothing (a failed build of that architecture publishes nothing for it).
+  publish-x86_64:
+    name: Publish [x86_64]
+    needs: build-x86_64
+    if: ${{ needs.build-x86_64.result == 'success' && (inputs.publish == true || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+    uses: ./.github/workflows/upload.yml
+    with:
+      run_id: ${{ github.run_id }}
+      arch: x86_64
+      update_db: true
+      overwrite: ${{ inputs.overwrite == true }}
+    secrets: inherit
+
+  # Only one of the two aarch64 builds runs; the other one is skipped.
+  publish-aarch64:
+    name: Publish [aarch64]
+    needs: [build-aarch64, build-aarch64-qemu]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.build-aarch64.result == 'success' || needs.build-aarch64-qemu.result == 'success') && (inputs.publish == true || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+    uses: ./.github/workflows/upload.yml
+    with:
+      run_id: ${{ github.run_id }}
+      arch: aarch64
+      update_db: true
+      overwrite: ${{ inputs.overwrite == true }}
+    secrets: inherit
