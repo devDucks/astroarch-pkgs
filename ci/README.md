@@ -63,15 +63,19 @@ at the top of its PKGBUILD.
 
 ## Publishing
 
-* A push builds on every branch and publishes **only from `main`**. A manual run publishes only
-  with `publish`. `weekly-git.yml` publishes with `overwrite`.
+* `build.yml` runs by hand (or called by another workflow) and publishes only with `publish`.
+  `upload.yml` publishes only builds of `main`. (Until the switch, the older workflows still
+  build on push; they never publish.)
+* aarch64 native builds of two runs never overlap (`astromatto-aarch64-native` group): the
+  self-hosted runners share one small machine.
 * Publication is per architecture and all or nothing: one failed build of an architecture
   publishes nothing for it.
 * One writer at a time per architecture (`astromatto-repo-<arch>`, shared by `upload.yml` and
   `update-db.yml`). GitHub keeps only one run waiting per group: if a waiting run is replaced,
   publish it again with `upload.yml` and its `run_id`.
 * A package file that is already on the server is never replaced (clients that cached it would
-  fail its checksum). Bump `pkgver`/`pkgrel`, or use `overwrite`.
+  fail its checksum): it is skipped with a warning and the rest is published. Bump
+  `pkgver`/`pkgrel` to replace a package (`overwrite` exists for emergencies).
 * Files are put in place at the end of the transfer (`--delay-updates`), then the database is
   rebuilt by the server script.
 

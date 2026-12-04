@@ -1,0 +1,81 @@
+name: Build a package
+description: >
+  Builds one package with ci/build-package.sh inside the build container (the checkout must
+  already be done), installing first the dependencies built earlier in the same run.
+
+inputs:
+  package:
+    description: Package directory under packages/
+    required: true
+  arch:
+    description: x86_64 or aarch64
+    required: true
+  deps:
+    description: Space-separated package directories built earlier in this run that this package needs
+    required: false
+    default: ''
+  qemu:
+    description: >
+      'true' to build an aarch64 package under QEMU emulation, directly on a GitHub-hosted
+      runner (no job container). Fallback for when the native runner is not available.
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up QEMU
+      if: inputs.qemu == 'true'
+      uses: docker/setup-qemu-action@v3
+      with:
+        platforms: arm64
+
+    - name: Bootstrap pacman keyring
+      if: inputs.arch == 'aarch64' && inputs.qemu != 'true'
+      shell: bash
+      run: pacman-key --init && pacman-key --populate archlinuxarm && pacman -Syu --noconfirm
+
+    # Present only for packages that need something built earlier in this run.
+    # Without a match (first level) the step has nothing to download: not an error.
+    - name: Download the packages built earlier in this run
+      uses: actions/download-artifact@v4
+      continue-on-error: true
+      with:
+        pattern: pkg-*-${{ inputs.arch }}
+        path: /tmp/local-pkgs
+
+    - name: Build ${{ inputs.package }}
+      if: inputs.qemu != 'true'
+      shell: bash
+      env:
+        PKG: ${{ inputs.package }}
+        LOCAL_PKG_DIR: /tmp/local-pkgs
+        LOCAL_DEPS: ${{ inputs.deps }}
+        ASTROMATTO_REPO: '1'
+      run: bash ci/build-package.sh "$PKG"
+
+    # Same script, same variables, in an emulated aarch64 container started from the host
+    - name: Build ${{ inputs.package }} (QEMU)
+      if: inputs.qemu == 'true'
+      shell: bash
+      env:
+        PKG: ${{ inputs.package }}
+        LOCAL_DEPS: ${{ inputs.deps }}
+        ASTROMATTO_REPO: '1'
+      run: |
+        docker run --rm --platform linux/arm64 \
+          -v "$GITHUB_WORKSPACE:/work" -v /tmp/local-pkgs:/tmp/local-pkgs -w /work \
+          -e PKG -e LOCAL_DEPS -e ASTROMATTO_REPO -e LOCAL_PKG_DIR=/tmp/local-pkgs \
+          ghcr.io/devducks/archlinuxarm:latest \
+          bash -c 'pacman-key --init && pacman-key --populate archlinuxarm && pacman -Syu --noconfirm && bash ci/build-package.sh "$PKG"'
+
+    - name: Upload ${{ inputs.package }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: pkg-${{ inputs.package }}-${{ inputs.arch }}
+        # x86_64 makepkg also makes a -debug package: never published, not uploaded
+        path: |
+          packages/${{ inputs.package }}/*.pkg.tar.*
+          !packages/${{ inputs.package }}/*-debug-*
+        if-no-files-found: error
+        retention-days: 14
