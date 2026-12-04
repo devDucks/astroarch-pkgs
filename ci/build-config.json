@@ -1,0 +1,14 @@
+{
+  "default_timeout": 90,
+  "timeouts": {
+    "kstars": 300,
+    "kstars-git": 300,
+    "pins-opencv": 180,
+    "pins": 120
+  },
+  "exclude_arch": {},
+  "qemu": {
+    "timeout_factor": 4,
+    "max_timeout": 360
+  }
+}
