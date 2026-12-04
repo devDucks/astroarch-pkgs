@@ -27,6 +27,16 @@ license=('MPL-2.0')
 makedepends=('dotnet-sdk>=10' 'git' 'git-lfs' 'rsync' 'gcc' 'make' 'jdk-openjdk')
 options=('!strip' '!debug')
 
+# Runtime dependencies of the pins package. They are declared here, not inside package_pins(),
+# so that makepkg -s and the CI planner (ci/plan.py) can see them: when pins-opencv and pins
+# are built in the same run, pins-opencv is built first.
+# NINA.csproj is SelfContained=true: the .NET runtime is bundled, no dotnet-runtime needed.
+depends=('icu' 'openssl' 'zlib' 'krb5' 'libusb' 'libraw' 'cfitsio'
+         'libjpeg-turbo' 'libpng' 'libtiff' 'libwebp')
+# AA: on aarch64 NuGet ships no native OpenCvSharpExtern; pins-opencv provides it together
+# with its private OpenCV (everything under /opt/pins/opencv, found through LD_LIBRARY_PATH).
+[[ "${CARCH}" == "aarch64" ]] && depends+=('pins-opencv')
+
 # AA: release of the native OpenCvSharpExtern that pins-opencv provides. It must match the
 # managed OpenCvSharp4 NuGet package used by pins (checked in prepare()). When pins moves to
 # another OpenCvSharp/OpenCV release, update packages/pins-opencv first, then this value.
@@ -284,9 +294,7 @@ build() {
 
 package_pins() {
     pkgdesc="N.I.N.A. (Nighttime Imaging 'N' Astronomy) - pins Linux fork (headless)"
-    # NINA.csproj is SelfContained=true: the .NET runtime is bundled, no dotnet-runtime needed.
-    depends=('icu' 'openssl' 'zlib' 'krb5' 'libusb' 'libraw' 'cfitsio'
-             'libjpeg-turbo' 'libpng' 'libtiff' 'libwebp')
+    # depends: inherited from the global array above
     optdepends=('indi: INDI drivers and server'
                 'phd2: external guiding'
                 'astap: plate solving'
@@ -299,10 +307,6 @@ package_pins() {
     chmod 755 "${pkgdir}${_install_dir}/NINA"
 
     echo "${_install_dir}" > "${pkgdir}${_install_dir}/.install_path"
-
-    # AA: on aarch64 NuGet ships no native OpenCvSharpExtern; pins-opencv provides it together
-    # with its private OpenCV (everything under /opt/pins/opencv, found through LD_LIBRARY_PATH).
-    [[ "${CARCH}" == "aarch64" ]] && depends+=('pins-opencv')
 
     install -Dm644 "${srcdir}/pins.service" \
         "${pkgdir}/usr/lib/systemd/system/pins.service"
