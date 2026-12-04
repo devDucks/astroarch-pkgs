@@ -1,13 +1,13 @@
 # Maintainer: Sergej Pupykin <pupykin.s+arch@gmail.com>
 # Contributor: Uroš Vampl <mobile.leecher at gmail dot com>
 #
-# AstroArch: Arch's tigervnc 1.16.2-5 plus w0vncserver-stream-size.patch
+# AstroArch: Arch's tigervnc 1.16.2-6 plus w0vncserver-stream-size.patch
 # (https://github.com/TigerVNC/tigervnc/issues/2188). Drop this package
 # once a TigerVNC release has the fix.
 
 pkgname=tigervnc
 pkgver=1.16.2
-pkgrel=5.1
+pkgrel=6.1
 pkgdesc="Suite of VNC servers and clients based on the VNC 4 branch of TightVNC"
 arch=('x86_64' 'aarch64')
 url="https://www.tigervnc.org"
