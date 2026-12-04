@@ -13,7 +13,17 @@ on:
         description: 'Space-separated package names to upload (leave blank to upload all artifacts)'
         required: false
         default: ''
-  # Also called by other workflows (weekly-git.yml), with the same inputs
+      update_db:
+        description: 'Also update the repository database after uploading'
+        required: false
+        default: false
+        type: boolean
+      overwrite:
+        description: 'Allow replacing package files that are already on the server'
+        required: false
+        default: false
+        type: boolean
+  # Also called by other workflows (build.yml), with the same inputs
   workflow_call:
     inputs:
       run_id:
@@ -27,9 +37,24 @@ on:
         type: string
         required: false
         default: ''
+      update_db:
+        type: boolean
+        required: false
+        default: false
+      overwrite:
+        type: boolean
+        required: false
+        default: false
+
 jobs:
   publish:
     runs-on: ubuntu-latest
+    # One writer at a time per repository directory, shared with update-db.yml. Runs wait for
+    # each other instead of being cancelled. GitHub keeps at most one run waiting per group, so
+    # if a run is replaced while waiting, publish it again from its artifacts (run_id).
+    concurrency:
+      group: astromatto-repo-${{ inputs.arch }}
+      cancel-in-progress: false
     steps:
       - name: Download all package artifacts
         uses: actions/download-artifact@v4
@@ -45,7 +70,7 @@ jobs:
           arch="${{ inputs.arch }}"
           if [ -z "${{ inputs.packages }}" ]; then
             # Upload all: prefer arch-suffixed artifacts (kstars/indi workflows),
-            # fall back to plain artifacts (build-packages workflow).
+            # fall back to artifacts without an arch suffix (legacy).
             # Copy arch-specific ones first, then plain ones (without overwriting).
             find ./artifacts -path "*-${arch}/*.pkg.tar.*" -exec cp -n {} ./packages/ \;
             find ./artifacts -name '*.pkg.tar.*' \
@@ -53,10 +78,10 @@ jobs:
               -exec cp -n {} ./packages/ \;
           else
             for pkg in ${{ inputs.packages }}; do
-              # Try arch-specific artifact first (kstars.yml / indi.yml)
+              # Try the arch-specific artifact first (build.yml)
               if [ -d "./artifacts/pkg-${pkg}-${arch}" ]; then
                 cp "./artifacts/pkg-${pkg}-${arch}"/*.pkg.tar.* ./packages/
-              # Fall back to plain artifact (build-packages.yml)
+              # Fall back to an artifact without an arch suffix (legacy)
               elif [ -d "./artifacts/pkg-${pkg}" ]; then
                 cp "./artifacts/pkg-${pkg}"/*.pkg.tar.* ./packages/
               else
@@ -77,7 +102,37 @@ jobs:
           chmod 600 ~/.ssh/id_deploy
           ssh-keyscan -H $(echo "${{ secrets.HETZNER_HOST }}" | cut -d@ -f2) >> ~/.ssh/known_hosts 2>/dev/null || true
 
+      # A package file that is already published must never be silently replaced: clients that
+      # have it cached would fail the checksum of the new file. Publish a new pkgver/pkgrel, or
+      # run again with overwrite (the weekly -git rebuilds do).
+      - name: Refuse to overwrite published files
+        if: ${{ !inputs.overwrite }}
+        run: |
+          set -euo pipefail
+          rsync -e "ssh -i ~/.ssh/id_deploy" --list-only \
+            "${{ secrets.HETZNER_HOST }}:astromatto-repo/${{ inputs.arch }}/" \
+            | awk '{print $NF}' | sort > /tmp/published.txt
+          ls -1 ./packages | sort > /tmp/new.txt
+          clash=$(comm -12 /tmp/published.txt /tmp/new.txt)
+          if [ -n "$clash" ]; then
+            echo "These files are already published for ${{ inputs.arch }}:"
+            echo "$clash"
+            echo "Bump pkgver/pkgrel, or run again with overwrite."
+            exit 1
+          fi
+
+      # --delay-updates puts the files in place at the end of the transfer
       - name: Push to Hetzner
         run: |
-          rsync -avz -e "ssh -i ~/.ssh/id_deploy" \
+          rsync -avz --delay-updates -e "ssh -i ~/.ssh/id_deploy" \
             ./packages/ ${{ secrets.HETZNER_HOST }}:astromatto-repo/${{ inputs.arch }}
+
+      - name: Update the repository database
+        if: ${{ inputs.update_db }}
+        run: |
+          host=$(echo "${{ secrets.HETZNER_HOST }}" | cut -d@ -f2)
+          if [ "${{ inputs.arch }}" = "aarch64" ]; then
+            ssh -i ~/.ssh/id_deploy gha@${host} update-aarch64-database
+          else
+            ssh -i ~/.ssh/id_deploy gha@${host} update-x64-database
+          fi
