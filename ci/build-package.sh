@@ -12,6 +12,17 @@
 #                  .pkg.tar.xz files to install via pacman -U before running
 #                  makepkg. Used for chained builds (e.g. libindi before
 #                  indi-3rdparty-libs, or cmake-python-distributions before simplejpeg).
+#   LOCAL_DEPS     Space-separated package directories whose packages must be installed from
+#                  LOCAL_PKG_DIR. When set (even empty), LOCAL_PKG_DIR holds one sub-directory
+#                  per downloaded artifact (pkg-<package>-<arch>) and only the listed
+#                  dependencies are installed. When unset, every package found directly in
+#                  LOCAL_PKG_DIR is installed (legacy behaviour).
+#   ASTROMATTO_REPO      Set to 1 to add the [astromatto] repository, so that dependencies which
+#                        are published but not rebuilt in this run are resolved by makepkg -s.
+#   ASTROMATTO_REPO_URL  Server line of that repository
+#                        (default: http://astroarch.astromatto.com:9000/$arch).
+#
+# Per-package setup: if ci/hooks/<package>.sh exists it is run as root before the build.
 
 set -euo pipefail
 
@@ -31,6 +42,14 @@ echo "==> Initializing pacman keyring"
 pacman-key --init
 pacman-key --populate archlinux
 
+# ── [astromatto] repository (dependencies published by earlier runs) ──────────
+if [[ "${ASTROMATTO_REPO:-}" == "1" ]] && ! grep -q '^\[astromatto\]' /etc/pacman.conf; then
+  echo "==> Adding the [astromatto] repository"
+  # $arch is expanded by pacman, not by the shell
+  printf '\n[astromatto]\nSigLevel = Never\nServer = %s\n' \
+    "${ASTROMATTO_REPO_URL:-http://astroarch.astromatto.com:9000/\$arch}" >> /etc/pacman.conf
+fi
+
 # ── Full system upgrade + base-devel ─────────────────────────────────────────
 echo "==> Upgrading system and installing base-devel"
 pacman -Syu --noconfirm --noprogressbar
@@ -40,14 +59,45 @@ pacman -S --noconfirm --noprogressbar --needed \
   sudo \
   pipewire-jack
 
+# ── Locale ─────────────────────────────────────────────────────────────────────
+# libcamera and rpicam-apps need a generated en_US.UTF-8 locale; harmless for the others.
+if command -v locale-gen >/dev/null 2>&1; then
+  echo "en_US.UTF-8 UTF-8" > /etc/locale.gen
+  locale-gen
+fi
+
+# ── Per-package setup hook ────────────────────────────────────────────────────
+if [[ -f "${REPO_ROOT}/ci/hooks/${PKGNAME}.sh" ]]; then
+  echo "==> Running hook ci/hooks/${PKGNAME}.sh"
+  bash "${REPO_ROOT}/ci/hooks/${PKGNAME}.sh"
+fi
+
 # ── Install any locally-built prerequisite packages ───────────────────────────
-# Used when simplejpeg is built right after cmake-python-distributions.
 if [[ -n "$LOCAL_PKG_DIR" && -d "$LOCAL_PKG_DIR" ]]; then
   shopt -s nullglob
-  local_pkgs=("${LOCAL_PKG_DIR}"/*.pkg.tar.zst "${LOCAL_PKG_DIR}"/*.pkg.tar.xz)
+  local_pkgs=()
+  if [[ -n "${LOCAL_DEPS+x}" ]]; then
+    # One sub-directory per artifact; install only what this package needs.
+    for dep in $LOCAL_DEPS; do
+      dep_dir="${LOCAL_PKG_DIR}/pkg-${dep}-$(uname -m)"
+      found=0
+      for f in "${dep_dir}"/*.pkg.tar.zst "${dep_dir}"/*.pkg.tar.xz; do
+        [[ "$f" == *-debug-* ]] && continue
+        local_pkgs+=("$f")
+        found=1
+      done
+      if [[ $found -eq 0 ]]; then
+        echo "ERROR: no packages found for dependency '${dep}' in ${dep_dir}" >&2
+        exit 1
+      fi
+    done
+  else
+    local_pkgs=("${LOCAL_PKG_DIR}"/*.pkg.tar.zst "${LOCAL_PKG_DIR}"/*.pkg.tar.xz)
+  fi
   shopt -u nullglob
   if [[ ${#local_pkgs[@]} -gt 0 ]]; then
     echo "==> Installing local prerequisite packages from ${LOCAL_PKG_DIR}"
+    printf '    %s\n' "${local_pkgs[@]##*/}"
     pacman -U --noconfirm --noprogressbar "${local_pkgs[@]}"
   fi
 fi
