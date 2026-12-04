@@ -3,7 +3,7 @@
 One path from a change in `packages/` to the `[astromatto]` repository:
 
 ```
-push / manual run
+manual run / weekly-git.yml
    │
    ▼
 plan            ci/plan.py: which packages, in which order (from the PKGBUILDs)
@@ -17,7 +17,7 @@ plan            ci/plan.py: which packages, in which order (from the PKGBUILDs)
 
 | File | Role |
 |---|---|
-| `.github/workflows/build.yml` | Entry point: push, manual run, or called by another workflow |
+| `.github/workflows/build.yml` | Entry point: manual run, or called by `weekly-git.yml` |
 | `.github/workflows/build-arch.yml` | Builds one architecture, level by level |
 | `.github/actions/build-package/` | Builds one package and uploads its artifact |
 | `.github/workflows/upload.yml` | The only job that writes packages to the server |
@@ -33,8 +33,8 @@ plan            ci/plan.py: which packages, in which order (from the PKGBUILDs)
 The order comes from the PKGBUILDs (`depends`, `makedepends`, `checkdepends`), as `makepkg -s`
 resolves them. Nothing is listed by hand.
 
-* The build set is the packages touched by the push (all the commits of the push, not only the
-  last one), or the packages given to a manual run, or `all`. `dependents` adds everything that
+* The build set is the packages given to a manual run, or `all`, or (blank) the packages
+  changed by the last commit (`plan.py --before/--sha` also handles a range of commits). `dependents` adds everything that
   depends on them.
 * Inside the set, a package waits for the packages of the set it needs and gets them from the
   artifacts of the same run (`LOCAL_DEPS`), never from the repository.
@@ -61,9 +61,9 @@ at the top of its PKGBUILD.
 
 ## Publishing
 
-* `build.yml` runs by hand (or called by another workflow) and publishes only with `publish`.
-  `upload.yml` publishes only builds of `main`. (Until the switch, the older workflows still
-  build on push; they never publish.)
+* `build.yml` runs by hand (or called by `weekly-git.yml`); nothing runs on push. It publishes
+  only with `publish` (`weekly-git.yml` publishes on its schedule). `upload.yml` publishes only
+  builds of `main`.
 * aarch64 native builds of two runs never overlap (`astromatto-aarch64-native` group): the
   self-hosted runners share one small machine.
 * Publication is per architecture and all or nothing: one failed build of an architecture
@@ -108,14 +108,3 @@ to GitHub's runner, change `runners` in `ci/build-config.json`.
 
 Rebuild a chain by hand: run **Build and publish packages** with
 `packages: libindi indi-3rdparty-libs indi-3rdparty-drivers kstars`.
-
-## Suggested pull requests
-
-1. **One writer, no silent overwrite**: `upload.yml` and `update-db.yml` only. Protects every
-   existing path at once.
-2. **Planner and builders**: `ci/plan.py`, `ci/build-config.json`, `ci/build-package.sh`, hooks,
-   the action, `build-arch.yml`, `build.yml`. Land it publishing only on manual request
-   (`if:` of the publish jobs reduced to `inputs.publish == true`), next to the old workflows.
-3. **Switch**: enable publishing on `main`, make `weekly-git.yml` a caller, delete the old
-   workflows and detect scripts.
-4. **Docs**: `CLAUDE.md`, `README.md`.
