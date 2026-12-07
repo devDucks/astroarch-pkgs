@@ -1,6 +1,6 @@
 # Maintainer: Mattia Procopio (astro.matto) <matto.astro at gmail dot com>
 pkgname=astroarch-tools
-pkgver=0.2.4
+pkgver=0.2.5
 pkgrel=1
 pkgdesc="AstroArch configuration tools: control center, backup, language, services, software installer and Pi monitor"
 arch=(x86_64 aarch64)
@@ -51,7 +51,7 @@ optdepends=(
 _assets=0.1.0   # Icons of the launchers (devDucks/astroarch-assets)
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz"
         "astroarch-assets-${_assets}.tar.gz::https://github.com/devDucks/astroarch-assets/archive/refs/tags/v${_assets}.tar.gz")
-sha256sums=('08ab1a2db6bce8828640f5b22440c8bb55f5a42ae457f39e68dbd02d0e35b445'
+sha256sums=('4b784df64626fd2b66aeebd671e2fcb15bfbd0bcc6554e8eb148f33738a4ead1'
             '47460cca6b215b5951005eba3b2de828f6e516a3bb4ccc59c388f98f1586a7c5')
 
 prepare() {
