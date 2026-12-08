@@ -21,6 +21,7 @@ depends=(breeze-icons
          kcrash
          ki18n
          kio
+         knotifications
          knotifyconfig
          knewstuff
          kplotting
@@ -32,13 +33,14 @@ depends=(breeze-icons
          libxisf
          opencv
          qt6-base
-         qt6-datavis3d
          qt6-declarative
+         qt6-graphs
          qt6-quick3d
          qt6-svg
          qt6-websockets
          qtkeychain-qt6
          stellarsolver
+         wcslib
          xplanet
          zlib
          libftdi
@@ -58,9 +60,15 @@ pkgver() {
 }
 
 build() {
+  # Build type None: makepkg's flags only. Unset, ECM picks Debug for a git checkout.
+  # -g0: kstars adds -g on Linux whatever the build type, and the debug info (stripped
+  # from the package anyway) fills the aarch64 runner's disk. CMake puts the _NONE flags
+  # after kstars' own, so -g0 wins.
   cmake -B build -S kstars \
         -DCMAKE_INSTALL_PREFIX=/usr \
-        -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+        -DCMAKE_BUILD_TYPE=None \
+        -DCMAKE_C_FLAGS_NONE=-g0 \
+        -DCMAKE_CXX_FLAGS_NONE=-g0 \
         -DBUILD_TESTING=OFF \
         -DBUILD_WITH_QT6=ON \
         -DCMAKE_C_FLAGS="$CFLAGS -ffat-lto-objects" \
