@@ -1,0 +1,7 @@
+{
+    "CacheThumbnail": true,
+    "KPlugin": {
+        "MimeTypes": ["image/fits", "application/fits", "image/x-fits"],
+        "Name": "FITS Images"
+    }
+}
