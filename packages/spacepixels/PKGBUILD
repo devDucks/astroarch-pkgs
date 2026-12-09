@@ -1,0 +1,122 @@
+# Maintainer: Mattia Procopio (astro.matto) <matto.astro at gmail dot com>
+pkgname=spacepixels
+# Upstream tags look like 2026.11-05; a hyphen is not allowed in pkgver
+_tag=2026.11-05
+pkgver=${_tag//-/.}
+pkgrel=1
+pkgdesc='Moving and transient object detection in aligned astronomical image sequences (Java desktop app and CLI)'
+# The jars are architecture independent, but the repo builds one package per
+# architecture: using "any" would make both builders upload the same file
+arch=('aarch64' 'x86_64')
+url='https://github.com/ppissias/SpacePixels'
+license=('BSD-2-Clause')
+depends=('java-runtime>=21' 'hicolor-icon-theme')
+makedepends=('jdk21-openjdk' 'gradle')
+optdepends=('astap: local plate solving (a star database such as D50 is also required)'
+            'siril: frame preparation and star alignment')
+backup=('etc/spacepixels.conf')
+source=("$pkgname-$_tag.tar.gz::$url/archive/refs/tags/$_tag.tar.gz")
+sha256sums=('27e467c70f7def52a184515ba3ce4b1635bb67122b879b1773dd57b841a27ca5')
+
+build() {
+  cd "SpacePixels-$_tag"
+
+  # Gradle needs a JDK 21+ and downloads its dependencies from Maven Central
+  export JAVA_HOME=/usr/lib/jvm/java-21-openjdk
+  export PATH="$JAVA_HOME/bin:$PATH"
+  export GRADLE_USER_HOME="$srcdir/gradle-home"
+
+  gradle --no-daemon --console=plain installDist
+}
+
+# Installs /usr/bin/$1, a small launcher around /opt/spacepixels/bin/$2.
+# Upstream start scripts reserve 80% of the RAM for the JVM, which is too much
+# on a Raspberry Pi that also runs KStars, INDI and PHD2. On aarch64 the
+# launcher lowers it to 50% unless the user overrides it in
+# /etc/spacepixels.conf or through SPACEPIXELS_MAX_RAM_PERCENT.
+_install_launcher() {
+  local _name="$1" _script="$2"
+  install -Dm755 /dev/stdin "$pkgdir/usr/bin/$_name" << LAUNCHER
+#!/bin/sh
+# Launcher for $_script (SpacePixels)
+
+[ -r /etc/spacepixels.conf ] && . /etc/spacepixels.conf
+
+# Default heap cap on ARM boards
+if [ -z "\${SPACEPIXELS_MAX_RAM_PERCENT:-}" ] && [ "\$(uname -m)" = "aarch64" ]; then
+    SPACEPIXELS_MAX_RAM_PERCENT=50
+fi
+
+# JAVA_OPTS comes after the built-in defaults, so this value wins
+if [ -n "\${SPACEPIXELS_MAX_RAM_PERCENT:-}" ]; then
+    JAVA_OPTS="\${JAVA_OPTS:-} -XX:MaxRAMPercentage=\${SPACEPIXELS_MAX_RAM_PERCENT}"
+    export JAVA_OPTS
+fi
+
+exec /opt/$pkgname/bin/$_script "\$@"
+LAUNCHER
+}
+
+package() {
+  cd "SpacePixels-$_tag"
+
+  # The distribution folder name depends on the Gradle application name
+  local _dist
+  _dist=$(find build/install -mindepth 1 -maxdepth 1 -type d | head -n 1)
+
+  # Application tree
+  install -dm755 "$pkgdir/opt/$pkgname"
+  cp -a "$_dist"/. "$pkgdir/opt/$pkgname/"
+  find "$pkgdir/opt/$pkgname" -type f -name '*.bat' -delete
+
+  # Launchers
+  _install_launcher spacepixels SpacePixels
+  _install_launcher spacepixels-inject-stars injectStars
+  # The command-line tool was renamed between releases (batchDetect -> spacepixels-cli)
+  if [[ -x "$pkgdir/opt/$pkgname/bin/spacepixels-cli" ]]; then
+    _install_launcher spacepixels-cli spacepixels-cli
+  elif [[ -x "$pkgdir/opt/$pkgname/bin/batchDetect" ]]; then
+    _install_launcher spacepixels-batch-detect batchDetect
+  fi
+
+  # Optional system-wide settings
+  install -Dm644 /dev/stdin "$pkgdir/etc/spacepixels.conf" << 'CONF'
+# SpacePixels launcher settings (sourced by /usr/bin/spacepixels*)
+#
+# Maximum share of the RAM the Java heap may use, in percent.
+# Default: 50 on aarch64 (Raspberry Pi), upstream default (80) elsewhere.
+#SPACEPIXELS_MAX_RAM_PERCENT=50
+CONF
+
+  # Desktop entry
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/$pkgname.desktop" << 'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=SpacePixels
+Comment=Detect moving and transient objects in astronomical image sequences
+Exec=spacepixels
+Icon=spacepixels
+Terminal=false
+Categories=Education;Science;Astronomy;
+StartupWMClass=eu-startales-spacepixels-gui-ApplicationWindow
+DESKTOP
+
+  # Icons
+  local _size
+  for _size in 16 24 32 48 64 128 256 512; do
+    install -Dm644 \
+      "src/main/resources/eu/startales/spacepixels/gui/icons/spacepixels-$_size.png" \
+      "$pkgdir/usr/share/icons/hicolor/${_size}x${_size}/apps/spacepixels.png"
+  done
+
+  # Licenses
+  install -Dm644 LICENSE    "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 NOTICE.txt "$pkgdir/usr/share/licenses/$pkgname/NOTICE.txt"
+
+  # Documentation (not every release ships every file)
+  local _doc
+  for _doc in README.md MANUAL.md CLI.md; do
+    [[ -f "$_doc" ]] && install -Dm644 "$_doc" "$pkgdir/usr/share/doc/$pkgname/$_doc"
+  done
+  return 0
+}
