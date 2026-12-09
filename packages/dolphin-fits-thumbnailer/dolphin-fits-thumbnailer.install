@@ -1,0 +1,23 @@
+# System-wide default; a user's ~/.config/kdeglobals still takes precedence
+post_install() {
+  local current
+  current=$(kreadconfig6 --file /etc/xdg/kdeglobals --group PreviewSettings --key MaximumSize)
+
+  # Never lower a larger limit already set by the administrator
+  if (( ${current:-0} < 209715200 )); then
+    kwriteconfig6 --file /etc/xdg/kdeglobals --group PreviewSettings --key MaximumSize 209715200
+  fi
+}
+
+post_upgrade() {
+  post_install
+}
+
+post_remove() {
+  local current
+  current=$(kreadconfig6 --file /etc/xdg/kdeglobals --group PreviewSettings --key MaximumSize)
+
+  if [[ $current == 209715200 ]]; then
+    kwriteconfig6 --file /etc/xdg/kdeglobals --group PreviewSettings --key MaximumSize --delete
+  fi
+}
