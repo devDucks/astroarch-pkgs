@@ -26,7 +26,33 @@ build() {
   export PATH="$JAVA_HOME/bin:$PATH"
   export GRADLE_USER_HOME="$srcdir/gradle-home"
 
-  gradle --no-daemon --console=plain installDist
+  # Shared CI runners are regularly throttled by Maven Central (HTTP 429), so
+  # retry with a growing delay. After the first failure, resolve dependencies
+  # through Google's mirror of Maven Central instead.
+  local _attempt
+  for _attempt in 1 2 3 4; do
+    if gradle --no-daemon --console=plain \
+        -Dorg.gradle.internal.repository.max.retries=6 \
+        -Dorg.gradle.internal.repository.initial.backoff=2000 \
+        installDist; then
+      return 0
+    fi
+    echo "==> Gradle failed (attempt $_attempt/4), retrying in $((_attempt * 30))s..."
+    sleep $((_attempt * 30))
+
+    mkdir -p "$GRADLE_USER_HOME/init.d"
+    cat > "$GRADLE_USER_HOME/init.d/central-mirror.gradle" << 'INIT'
+allprojects {
+    repositories.configureEach { repo ->
+        if (repo instanceof MavenArtifactRepository
+                && repo.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {
+            repo.url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+        }
+    }
+}
+INIT
+  done
+  return 1
 }
 
 # Installs /usr/bin/$1, a small launcher around /opt/spacepixels/bin/$2.
