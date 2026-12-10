@@ -31,7 +31,7 @@ checkdepends=(
 source=(
   "${pkgname}-${pkgver}.tar.gz::https://github.com/${_upstream_name}-Org/${_upstream_name}/archive/refs/heads/main.zip"
 )
-b2sums=('da1dfedc84713600a935896cb6cea2c0e297a61171a33e388fc89f15b29e126e462517717cd29c6f78204eb47648a684807fd564ff894b17450599ed0fc2d760')
+b2sums=('2e511e82343afdf1256d1b4bb4e56f6079e69964a9e9a79203d3c2a53e45edd8541d538b2f289c9516b45b326f47194cf2f4deeb56775c1e812c20daf98116b7')
 
 build() {
   cd "${srcdir}"/"${_upstream_name}"-main
