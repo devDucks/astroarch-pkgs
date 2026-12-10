@@ -1,0 +1,109 @@
+# Maintainer: Mattia Procopio (astro.matto)  <matto.astro at gmail dot com>
+pkgname=setiastrosuitepro
+pkgver=2.2.3
+pkgrel=1
+pkgdesc="Seti Astro Suite Pro: astrophotography calibration, stacking and image processing"
+arch=('aarch64' 'x86_64')
+url="https://github.com/setiastro/setiastrosuitepro"
+license=('GPL-3.0-only')
+depends=('python' 'libgl' 'libegl' 'fontconfig' 'dbus' 'libxkbcommon-x11'
+         'xcb-util-cursor' 'xcb-util-image' 'xcb-util-keysyms'
+         'xcb-util-renderutil' 'xcb-util-wm' 'hicolor-icon-theme')
+optdepends_x86_64=('cuda: NVIDIA GPU acceleration for onnxruntime-gpu'
+                   'cudnn: NVIDIA GPU acceleration for onnxruntime-gpu')
+makedepends=('python-pip' 'python-build' 'python-poetry-core')
+# Bundled binary wheels must not be stripped
+options=('!strip' '!debug')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/V$pkgver.tar.gz")
+sha256sums=('75d859069f0f1132002ec787b31257efe8e2fec79908afbbe5a954f59c714e79')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  # x86_64 keeps upstream's onnxruntime-gpu (CUDA, with CPU fallback)
+  [[ $CARCH == aarch64 ]] || return 0
+
+  # aarch64: replace onnxruntime-gpu with the CPU build of onnxruntime
+  python - <<'PY'
+import pathlib, re
+
+path = pathlib.Path("pyproject.toml")
+text = path.read_text()
+text, gpu = re.subn(r'"onnxruntime-gpu" = \[.*?\n\]\n', '', text, flags=re.S)
+text, cpu = re.subn(r'^onnxruntime = \{.*$', 'onnxruntime = ">=1.19.0"', text, flags=re.M)
+if (gpu, cpu) != (1, 1):
+    raise SystemExit("pyproject.toml changed: onnxruntime patch needs an update")
+path.write_text(text)
+PY
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  rm -rf dist
+  python -m build --wheel --no-isolation
+}
+
+package() {
+  # The virtualenv only works with the Python minor version it was built with
+  local pyver
+  pyver=$(python -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+  depends+=("python>=$pyver" "python<${pyver%.*}.$((${pyver#*.} + 1))")
+
+  cd "$pkgname-$pkgver"
+  local appdir="/opt/$pkgname"
+
+  # Most dependencies are not in the repositories: bundle them in a virtualenv.
+  # Network access is required here.
+  python -m venv "$pkgdir$appdir"
+  # Python 3.14 adds a non-ASCII "pi-thon" alias that bsdtar cannot archive
+  # in a C locale (written as UTF-8 bytes to keep this file locale independent)
+  rm -f "$pkgdir$appdir/bin/"$'\xf0\x9d\x9c\x8bthon'
+  # OpenCV 5 is a new major version that upstream does not pin against yet
+  echo 'opencv-python-headless<5' > "$srcdir/constraints.txt"
+  "$pkgdir$appdir/bin/python" -m pip install --no-compile --no-cache-dir \
+    --disable-pip-version-check --prefer-binary \
+    -c "$srcdir/constraints.txt" dist/*.whl
+
+  # Launcher: sets the desktop file name so Wayland shows the right icon
+  cat > "$pkgdir$appdir/launcher.py" <<'PY'
+import sys
+
+if __name__ == "__main__":
+    from PyQt6.QtGui import QGuiApplication
+    from setiastro.saspro.__main__ import main
+
+    QGuiApplication.setDesktopFileName("setiastrosuitepro")
+    sys.exit(main())
+PY
+
+  install -d "$pkgdir/usr/bin"
+  cat > "$pkgdir/usr/bin/$pkgname" <<SH
+#!/bin/sh
+exec $appdir/bin/python $appdir/launcher.py "\$@"
+SH
+  chmod 755 "$pkgdir/usr/bin/$pkgname"
+  ln -s "$appdir/bin/cosmicclarity" "$pkgdir/usr/bin/cosmicclarity"
+
+  # Remove build paths from the virtualenv, then byte-compile
+  find "$pkgdir$appdir/bin" -type f -exec sed -i "s|$pkgdir||g" {} +
+  sed -i "s|$pkgdir||g" "$pkgdir$appdir/pyvenv.cfg"
+  find "$pkgdir$appdir" -name direct_url.json -delete
+  find "$pkgdir$appdir" -name __pycache__ -type d -exec rm -rf {} +
+  "$pkgdir$appdir/bin/python" -m compileall -q -j0 -s "$pkgdir" "$pkgdir$appdir/lib" || true
+
+  install -Dm644 src/setiastro/images/astrosuitepro.png \
+    "$pkgdir/usr/share/icons/hicolor/512x512/apps/$pkgname.png"
+  install -Dm644 license.txt "$pkgdir/usr/share/licenses/$pkgname/third-party.txt"
+
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/$pkgname.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Seti Astro Suite Pro
+GenericName=Astrophotography processing
+Comment=Calibrate, stack and process astronomical images
+Exec=setiastrosuitepro
+Icon=setiastrosuitepro
+Terminal=false
+Categories=Science;Astronomy;Graphics;
+StartupWMClass=setiastrosuitepro
+DESKTOP
+}

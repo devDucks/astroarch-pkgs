@@ -1,15 +1,15 @@
 # Maintainer: Mattia Procopio <matto.astro@gmail.com>
 pkgname=python-simplejpeg
-pkgver=1.9.0
-pkgrel=2
+pkgver=1.10.1
+pkgrel=1
 pkgdesc="simplejpeg is a simple package based on recent versions of libturbojpeg for fast JPEG encoding and decoding."
 arch=('any')
 url="https://pypi.org/project/simplejpeg/"
 license=('MIT')
-depends=('python' 'libjpeg-turbo' 'python-cmake')
+depends=('python' 'libjpeg-turbo' 'python-cmake' 'python-numpy')
 makedepends=('cmake' 'python-cmake-build-extension' 'python-scikit-build-core')
 source=("https://github.com/jfolz/simplejpeg/archive/refs/tags/$pkgver.tar.gz")
-sha256sums=('f220ad05e1a1ccecb39d32bcf17853b586686e4f33dfb513288672ca126da6a1')
+sha256sums=('cf20dbe50784f0b54d4c6c22d262bfa58296202709b4d7d5a11813552a1682d2')
 
 
 build() {
