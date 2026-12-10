@@ -1,41 +1,36 @@
-From 76abcfaaa1ab5adb5021824e4df2c117d4c7e5e7 Mon Sep 17 00:00:00 2001
-From: teoteo <matteo@trendupgraphic.com>
-Date: Wed, 9 Dec 2026 23:28:42 +0100
-Subject: [PATCH] GPS: do not leave NTP disabled after setting the system time
+GPS: do not leave NTP disabled after setting the system time
+
+Backport of indilib/indi#2582 (commits 72531c6e and 7c6bf305) to 2.2.6.
+Drop it when the fix is in an INDI release.
 
 timedate1 SetNTP(false) does not only stop the NTP service, it also
 disables it at boot. The GPS interface switched NTP off to set the
 time and only switched it back on when the GPS disconnected, so a
 crash, a kill or a power cut in between left the system without time
-synchronization for good. The next GPS connection then found NTP
-inactive and never restored it either. A Raspberry Pi without RTC
-battery then boots with a wrong date.
+synchronization for good. A Raspberry Pi without RTC battery then
+boots with a wrong date.
 
-- Leave the clock alone when NTP is active and timedate1 reports it
-  synchronized: the NTP client (over the network, or from the same GPS
-  through gpsd) is more accurate than the whole seconds of a fix.
-- Otherwise switch NTP back on right after SetTime, also when SetTime
-  fails. NTP that the user switched off stays off.
+- NTP inactive or no NTP service: the time is only set, as before.
+- NTP active and synchronized: the clock is left alone.
+- NTP active and not synchronized: NTP off, SetTime, NTP back on right
+  away (also when SetTime fails), at most once per connection. Later
+  refreshes leave the clock to NTP, a reconnect sets it again.
 
-Adds test_gps_ntp, which runs the interface against a fake busctl.
+No header change: the GPSInterface layout is the one of 2.2.6.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- libs/indibase/indigpsinterface.cpp | 38 +++++++++++++++++++++++++-----
- 1 file changed, 32 insertions(+), 6 deletions(-)
-
-diff --git a/libs/indibase/indigpsinterface.cpp b/libs/indibase/indigpsinterface.cpp
-index 18e2e484..d8cee55d 100644
 --- a/libs/indibase/indigpsinterface.cpp
 +++ b/libs/indibase/indigpsinterface.cpp
-@@ -281,23 +281,49 @@ bool GPSInterface::processSwitch(const char * dev, const char * name, ISState *
+@@ -281,23 +281,60 @@
  bool GPSInterface::setSystemTime(time_t &raw_time)
  {
  #ifdef __linux__
-+    // A clock that NTP already keeps synchronized (over the network, or from this GPS through gpsd)
-+    // is more accurate than the whole seconds of a GPS fix, so leave it alone.
++    // NTP is switched off to set the time and back on right away, at most once per connection: every SetNTP call
++    // stops or starts the NTP service, and SetNTP(true) enables the first NTP unit timedated finds, which may not be
++    // the one the user had. Without an active NTP service the time is just set.
 +    if (isNTPActive())
 +    {
++        // A clock that NTP already keeps synchronized is more accurate than the whole seconds of a GPS fix.
 +        const std::vector<std::string> busctlArgs = {"get-property", "org.freedesktop.timedate1", "/org/freedesktop/timedate1",
 +                                                     "org.freedesktop.timedate1", "NTPSynchronized"
 +                                                    };
@@ -50,7 +45,16 @@ index 18e2e484..d8cee55d 100644
 +                        "System time is already synchronized by NTP, not changing it.");
 +            return true;
 +        }
++
++        // The GPS time is already in, from now on the clock belongs to the NTP service.
++        if (m_SystemTimeUpdated)
++        {
++            DEBUGDEVICE(m_DefaultDevice->getDeviceName(), Logger::DBG_DEBUG,
++                        "System time already set from GPS in this connection, leaving it to NTP.");
++            return true;
++        }
 +    }
++    m_SystemTimeUpdated = true;
 +
      // timedate1 SetTime refuses to change the clock while NTP synchronization is active.
      disableNTPForGPSTime();
@@ -84,6 +88,12 @@ index 18e2e484..d8cee55d 100644
  }
  
  
--- 
-2.54.0 (Apple Git-157)
-
+@@ -460,7 +497,7 @@
+     if (m_NTPDisabledByGPS)
+     {
+         DEBUGDEVICE(m_DefaultDevice->getDeviceName(), Logger::DBG_SESSION,
+-                    "Restoring NTP after GPS disconnect...");
++                    "Re-enabling NTP...");
+         if (setNTPEnabled(true))
+         {
+             m_NTPDisabledByGPS = false;

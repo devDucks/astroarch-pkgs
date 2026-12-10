@@ -28,7 +28,7 @@ makedepends=(boost
 source=(${pkgname}-${pkgver}::https://github.com/indilib/indi/archive/refs/tags/v$pkgver.tar.gz
         gps-keep-ntp-enabled.patch)
 sha256sums=('146048008070dc5f66b9dc16d12b2fb1b83977ad51120531382585bc134885eb'
-            '8ddaab726b8a496661a88d1358f7c4ddeac424cdeb2a5e729100d850198b555d')
+            '9fb39f55bade5f0feed9e418248b6b7fb3735e807e014730567f0c9916f57659')
 
 prepare() {
   # GPS drivers left NTP (chronyd) disabled after setting the system time; sent upstream, drop when merged
