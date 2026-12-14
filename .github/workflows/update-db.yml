@@ -11,7 +11,7 @@ on:
         options:
           - x86_64
           - aarch64
-  # Also called by other workflows (weekly-git.yml), with the same input
+  # Also called by other workflows, with the same input
   workflow_call:
     inputs:
       arch:
@@ -22,19 +22,27 @@ jobs:
   update-db:
     name: Update ${{ inputs.arch }} database
     runs-on: ubuntu-latest
+    # Same lock as upload.yml: nobody writes to the repository directory while the database
+    # is rebuilt
+    concurrency:
+      group: astromatto-repo-${{ inputs.arch }}
+      cancel-in-progress: false
     steps:
       - name: Set up SSH key
+        env:
+          HETZNER_SSH: ${{ secrets.HETZNER_SSH }}
+          HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
         run: |
           mkdir -p ~/.ssh
-          echo "${{ secrets.HETZNER_SSH }}" > ~/.ssh/id_deploy
+          echo "${HETZNER_SSH}" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -H $(echo "${{ secrets.HETZNER_HOST }}" | cut -d@ -f2) >> ~/.ssh/known_hosts 2>/dev/null || true
+          ssh-keyscan -H "$(echo "${HETZNER_HOST}" | cut -d@ -f2)" >> ~/.ssh/known_hosts 2>/dev/null || true
 
       - name: Run database update on server
         run: |
           host=$(echo "${{ secrets.HETZNER_HOST }}" | cut -d@ -f2)
           if [ "${{ inputs.arch }}" = "aarch64" ]; then
-            ssh -i ~/.ssh/id_deploy gha@${host} update-aarch64-database
+            ssh -i ~/.ssh/id_deploy "gha@${host}" update-aarch64-database
           else
-            ssh -i ~/.ssh/id_deploy gha@${host} update-x64-database
+            ssh -i ~/.ssh/id_deploy "gha@${host}" update-x64-database
           fi
