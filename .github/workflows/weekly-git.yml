@@ -7,9 +7,10 @@ name: Weekly -git builds
 #   libindi-git ──> indi-3rdparty-libs-git ──> indi-3rdparty-drivers-git (+ fxload)
 #                                                 └─> kstars-git (+ stellarsolver)
 #
-# kstars-git waits for the drivers although it does not need them: on aarch64 the
-# self-hosted runners share one small machine, and kstars-git next to another build
-# runs out of disk (2026-11-16 and 11-23: "No space left on device" while cloning kstars).
+# kstars-git on aarch64 runs on GitHub's ubuntu-24.04-arm (free for public repositories),
+# not on the self-hosted runners: its build takes ~14 GB, close to all the free disk
+# of the self-hosted machine (2.3 GB left on 2026-12-08, 1.5 GB on 12-14), and it no longer
+# has to wait for the other builds to finish first (11-16 and 11-23: "No space left on device").
 #
 # Publishing is all or nothing: if any build fails (on either architecture), nothing is
 # uploaded, so the repo never mixes a new libindi-git with drivers built against the old one.
@@ -51,8 +52,9 @@ jobs:
       - name: Set arch matrix
         id: set-matrix
         run: |
-          x86='{"arch":"x86_64","runner":"\"ubuntu-latest\"","image":"archlinux:latest","pkg_glob":"*.pkg.tar.zst"}'
-          arm='{"arch":"aarch64","runner":"[\"self-hosted\"]","image":"ghcr.io/devducks/archlinuxarm:latest","pkg_glob":"*.pkg.tar.xz"}'
+          # kstars_runner: the runner of the kstars-git job (see the top of the file)
+          x86='{"arch":"x86_64","runner":"\"ubuntu-latest\"","kstars_runner":"\"ubuntu-latest\"","image":"archlinux:latest","pkg_glob":"*.pkg.tar.zst"}'
+          arm='{"arch":"aarch64","runner":"[\"self-hosted\"]","kstars_runner":"\"ubuntu-24.04-arm\"","image":"ghcr.io/devducks/archlinuxarm:latest","pkg_glob":"*.pkg.tar.xz"}'
           case "${{ inputs.arch }}" in
             x86_64)  echo "arch_matrix={\"include\":[$x86]}" >> "$GITHUB_OUTPUT"; echo 'arches=["x86_64"]' >> "$GITHUB_OUTPUT" ;;
             aarch64) echo "arch_matrix={\"include\":[$arm]}" >> "$GITHUB_OUTPUT"; echo 'arches=["aarch64"]' >> "$GITHUB_OUTPUT" ;;
@@ -261,12 +263,11 @@ jobs:
   # ── kstars-git: libindi-git + stellarsolver → kstars-git ──────────────────────
   build-kstars-git:
     name: "Build kstars-git [${{ matrix.arch }}]"
-    # build-indi-3rdparty-drivers-git only to run alone on aarch64 (see the top of the file)
-    needs: [setup, build-libindi-git, build-stellarsolver, build-indi-3rdparty-drivers-git]
+    needs: [setup, build-libindi-git, build-stellarsolver]
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.setup.outputs.arch_matrix) }}
-    runs-on: ${{ fromJson(matrix.runner) }}
+    runs-on: ${{ fromJson(matrix.kstars_runner) }}
     container:
       image: ${{ matrix.image }}
     timeout-minutes: 300   # kstars took 171 minutes on aarch64 (2026-10-05)
