@@ -7,8 +7,15 @@
     "pins": 120
   },
   "exclude_arch": {},
-  "qemu": {
-    "timeout_factor": 4,
-    "max_timeout": 360
+  "runners": {
+    "x86_64": {
+      "default": "ubuntu-latest"
+    },
+    "aarch64": {
+      "default": "self-hosted",
+      "packages": {
+        "kstars-git": "ubuntu-24.04-arm"
+      }
+    }
   }
 }

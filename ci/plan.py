@@ -13,11 +13,10 @@ For every architecture the build set is split into levels: a package is built on
 packages of the set it needs. A dependency that is not in the set is expected to be in the
 [astromatto] repository (already published), exactly as with a plain makepkg -s.
 
---aarch64-builder qemu only changes the timeouts: QEMU is several times slower than the native
-runner, and a GitHub-hosted job cannot run longer than max_timeout (see ci/build-config.json).
+Every package also gets its runner: "runners" in ci/build-config.json, per architecture, with
+exceptions per package (kstars-git does not fit on the disk of the self-hosted aarch64 machine).
 
-Outputs (GITHUB_OUTPUT): has_<arch>, matrices_<arch> (JSON array, one {"include": [...]} per level),
-aarch64_builder.
+Outputs (GITHUB_OUTPUT): has_<arch>, matrices_<arch> (JSON array, one {"include": [...]} per level).
 """
 import argparse
 import json
@@ -174,12 +173,13 @@ class Graph:
         return [[p for p in sorted(selected) if level[p] == n] for n in range(current)], local
 
 
-def timeout_for(config, pkg, qemu):
-    minutes = config.get("timeouts", {}).get(pkg, config["default_timeout"])
-    if qemu:
-        q = config["qemu"]
-        minutes = min(q["max_timeout"], minutes * q["timeout_factor"])
-    return minutes
+def timeout_for(config, pkg):
+    return config.get("timeouts", {}).get(pkg, config["default_timeout"])
+
+
+def runner_for(config, pkg, arch):
+    runners = config["runners"][arch]
+    return runners.get("packages", {}).get(pkg, runners["default"])
 
 
 def git(*args):
@@ -218,7 +218,6 @@ def main():
     ap.add_argument("--packages", default="", help='space-separated package directories, or "all"')
     ap.add_argument("--arch", default="both", choices=("both",) + ARCHES)
     ap.add_argument("--dependents", action="store_true", help="also rebuild everything that depends on the set")
-    ap.add_argument("--aarch64-builder", default="native", choices=("native", "qemu"))
     ap.add_argument("--before", default=os.environ.get("BEFORE_SHA", ""))
     ap.add_argument("--sha", default="HEAD")
     args = ap.parse_args()
@@ -241,9 +240,7 @@ def main():
     summary = ["## Build plan", ""]
     summary.append(f"Requested: {', '.join(requested) or 'nothing'}"
                    + (" (+ dependents)" if args.dependents else ""))
-    summary.append(f"aarch64 builder: {args.aarch64_builder}")
     summary.append("")
-    write_output("aarch64_builder", args.aarch64_builder)
 
     plan = {}
     for arch in ARCHES:
@@ -258,12 +255,12 @@ def main():
                 if len(levels) > MAX_LEVELS:
                     fail(f"[{arch}] {len(levels)} dependency levels, but build-arch.yml has {MAX_LEVELS}: "
                          "add one level job there and raise MAX_LEVELS in ci/plan.py")
-                qemu = arch == "aarch64" and args.aarch64_builder == "qemu"
                 for names in levels:
                     items = [{
                         "package": p,
                         "deps": " ".join(sorted(local[p])),
-                        "timeout": timeout_for(config, p, qemu),
+                        "timeout": timeout_for(config, p),
+                        "runner": runner_for(config, p, arch),
                     } for p in names]
                     count += len(items)
                     matrices.append({"include": items})
@@ -274,7 +271,7 @@ def main():
         for n, matrix in enumerate(matrices):
             for item in matrix["include"]:
                 needs = f" (after {item['deps']})" if item["deps"] else ""
-                summary.append(f"- level {n}: `{item['package']}`{needs}")
+                summary.append(f"- level {n}: `{item['package']}` on {item['runner']}{needs}")
         if not count:
             summary.append("- nothing to build")
         summary.append("")
