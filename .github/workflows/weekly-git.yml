@@ -32,15 +32,6 @@ on:
         required: false
         default: true
         type: boolean
-      aarch64_builder:
-        description: 'aarch64 builder: auto = repository variable AARCH64_BUILDER, else native'
-        required: false
-        default: 'auto'
-        type: choice
-        options:
-          - auto
-          - native
-          - qemu
 
 concurrency:
   group: weekly-git
@@ -54,5 +45,4 @@ jobs:
       packages: libindi-git indi-3rdparty-libs-git indi-3rdparty-drivers-git kstars-git
       arch: ${{ inputs.arch || 'both' }}
       publish: ${{ github.event_name == 'schedule' || inputs.publish }}
-      aarch64_builder: ${{ inputs.aarch64_builder || 'auto' }}
     secrets: inherit
