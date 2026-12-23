@@ -9,8 +9,7 @@ push / manual run
 plan            ci/plan.py: which packages, in which order (from the PKGBUILDs)
    │
    ├─▶ build [x86_64]    build-arch.yml: level 0 → level 1 → …   (ubuntu-latest)
-   └─▶ build [aarch64]   build-arch.yml: level 0 → level 1 → …   (self-hosted, native)
-                         or build-arch-qemu.yml                    (GitHub-hosted, QEMU fallback)
+   └─▶ build [aarch64]   build-arch.yml: level 0 → level 1 → …   (native: self-hosted, kstars-git on ubuntu-24.04-arm)
           │
           ▼  only if every build of that architecture succeeded
        publish           upload.yml: collision check → rsync → update the database
@@ -20,14 +19,13 @@ plan            ci/plan.py: which packages, in which order (from the PKGBUILDs)
 |---|---|
 | `.github/workflows/build.yml` | Entry point: push, manual run, or called by another workflow |
 | `.github/workflows/build-arch.yml` | Builds one architecture, level by level |
-| `.github/workflows/build-arch-qemu.yml` | Same levels for aarch64 under QEMU, the fallback builder |
 | `.github/actions/build-package/` | Builds one package and uploads its artifact |
 | `.github/workflows/upload.yml` | The only job that writes packages to the server |
 | `.github/workflows/update-db.yml` | Rebuilds a database by hand (same lock as upload) |
 | `.github/workflows/weekly-git.yml` | Schedule + list of `-git` packages, calls `build.yml` |
 | `ci/plan.py` | Build set, dependency order, matrices |
 | `ci/build-package.sh` | `makepkg` in a container |
-| `ci/build-config.json` | Timeouts, architectures a package must not be built for |
+| `ci/build-config.json` | Timeouts, runners, architectures a package must not be built for |
 | `ci/hooks/<package>.sh` | Extra setup run as root before one package is built |
 
 ## Dependency order
@@ -81,21 +79,16 @@ at the top of its PKGBUILD.
 * **Special setup**: add `ci/hooks/<package>.sh` (see the pigpio hooks of the INDI drivers).
 * **More levels**: if `plan.py` reports more levels than `build-arch.yml` has jobs, copy the last
   job there and raise `MAX_LEVELS` in `plan.py` (today's longest chain has 4 levels, there are 6).
-* **Another aarch64 builder**: `runs-on` and `image` in `build-arch.yml` are the only place.
+* **Another runner**, for one package or a whole architecture: `runners` in `ci/build-config.json`.
 
-## aarch64 builder: native, with QEMU as the fallback
+## aarch64 runners: native only
 
-The native self-hosted runner is the default. The QEMU builder uses the same plan, the same
-script and the same artifacts, but runs on a GitHub-hosted runner under emulation. Choose it:
+aarch64 packages are built on real ARM machines, never under QEMU. The default is the
+self-hosted runner. `kstars-git` builds on GitHub's `ubuntu-24.04-arm` (free for public
+repositories): it needs about 14 GB of disk, close to all the free space of the self-hosted one.
 
-* for one manual run: the `aarch64_builder` input of **Build and publish packages**;
-* for every push, until you switch back: the repository variable `AARCH64_BUILDER` set to
-  `qemu` (Settings > Secrets and variables > Actions > Variables).
-
-There is no automatic failover: GitHub cannot tell that a self-hosted runner is offline, the
-job simply stays queued. Limits of QEMU: it is several times slower (libindi: 2 h 49) and a
-GitHub-hosted job stops after 6 hours, so timeouts are multiplied by 4 and capped at 360
-minutes (`qemu` in `build-config.json`). `kstars` and `pins-opencv` may not fit.
+If the self-hosted runner is offline its jobs stay queued. To move a package, or all of them,
+to GitHub's runner, change `runners` in `ci/build-config.json`.
 
 ## What it replaces
 
@@ -103,7 +96,7 @@ minutes (`qemu` in `build-config.json`). `kstars` and `pins-opencv` may not fit.
 |---|---|
 | `build-packages.yml` (x86_64 on push) | `build.yml` |
 | `build-packages-aarch64.yml` (native aarch64 on push) | `build.yml` |
-| `test_build_aarch64.yml` (QEMU) | `build.yml` (native runner; QEMU kept as a fallback in `build-arch-qemu.yml`) |
+| `test_build_aarch64.yml` (QEMU) | `build.yml` (native runners) |
 | `indi.yml`, `kstars.yml` (hand-written chains) | `build.yml` with the packages of the chain |
 | `pins.yml`, `astroarch-onboarding.yml` | `build.yml` (`pins`, `pins-opencv`, `ckbcomp`, `astroarch-onboarding` are ordinary packages) |
 | `compare-libindi-qemu.yml` (one-off) | nothing |
@@ -117,7 +110,7 @@ Rebuild a chain by hand: run **Build and publish packages** with
 1. **One writer, no silent overwrite**: `upload.yml` and `update-db.yml` only. Protects every
    existing path at once.
 2. **Planner and builders**: `ci/plan.py`, `ci/build-config.json`, `ci/build-package.sh`, hooks,
-   the action, `build-arch.yml`, `build-arch-qemu.yml`, `build.yml`. Land it publishing only on manual request
+   the action, `build-arch.yml`, `build.yml`. Land it publishing only on manual request
    (`if:` of the publish jobs reduced to `inputs.publish == true`), next to the old workflows.
 3. **Switch**: enable publishing on `main`, make `weekly-git.yml` a caller, delete the old
    workflows and detect scripts.
