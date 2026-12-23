@@ -13,6 +13,9 @@ depends=(
     zsh
 )
 makedepends=(cargo git)
+# No LTO: makepkg's -flto=auto makes the bundled SQLite (C, built by gcc) GCC LTO objects, which
+# the lld of Arch's x86_64 Rust cannot read (undefined sqlite3_* symbols); same as astroarch-tools
+options=(!lto)
 # No release tag yet: pinned to a commit of main. Switch to #tag=v${pkgver} once one exists
 _commit=5a1b39e560e2f2cf54f13fd2b4bbce0c44e638ec
 source=("git+https://github.com/devDucks/astroarch-updates.git#commit=${_commit}")
