@@ -7,7 +7,7 @@ name: Build and publish packages
 # * plan (ci/plan.py): which packages to build, and in which order, from the PKGBUILDs.
 # * build (build-arch.yml): level by level; a package gets what it needs from the earlier
 #   levels of the same run, and from [astromatto] for anything that is not rebuilt.
-#   aarch64 builds on the native runner; build-arch-qemu.yml is the QEMU fallback.
+#   aarch64 builds on native runners only.
 # * publish (upload.yml): per architecture, only when EVERY build of that architecture
 #   succeeded, one writer at a time, never overwriting a published file.
 #
@@ -46,15 +46,6 @@ on:
         required: false
         default: false
         type: boolean
-      aarch64_builder:
-        description: 'aarch64 builder: auto = repository variable AARCH64_BUILDER, else native'
-        required: false
-        default: 'auto'
-        type: choice
-        options:
-          - auto
-          - native
-          - qemu
   workflow_call:
     inputs:
       packages:
@@ -77,10 +68,6 @@ on:
         type: boolean
         required: false
         default: false
-      aarch64_builder:
-        type: string
-        required: false
-        default: 'auto'
 
 jobs:
   plan:
@@ -91,7 +78,6 @@ jobs:
       has_aarch64:      ${{ steps.plan.outputs.has_aarch64 }}
       matrices_x86_64:  ${{ steps.plan.outputs.matrices_x86_64 }}
       matrices_aarch64: ${{ steps.plan.outputs.matrices_aarch64 }}
-      aarch64_builder:  ${{ steps.plan.outputs.aarch64_builder }}
     steps:
       # Full history: a push can carry several commits, and all of them must be considered
       - uses: actions/checkout@v4
@@ -105,16 +91,8 @@ jobs:
           PACKAGES: ${{ inputs.packages }}
           ARCH: ${{ inputs.arch || 'both' }}
           DEPENDENTS: ${{ inputs.dependents }}
-          INPUT_BUILDER: ${{ inputs.aarch64_builder }}
-          VAR_BUILDER: ${{ vars.AARCH64_BUILDER }}
         run: |
-          builder="${INPUT_BUILDER:-auto}"
-          [ "${builder}" = "auto" ] && builder="${VAR_BUILDER:-native}"
-          case "${builder}" in
-            native|qemu) ;;
-            *) echo "::error::aarch64 builder must be native or qemu, got '${builder}'"; exit 1 ;;
-          esac
-          args=(--arch "${ARCH}" --sha "${GITHUB_SHA}" --aarch64-builder "${builder}")
+          args=(--arch "${ARCH}" --sha "${GITHUB_SHA}")
           [ -n "${PACKAGES}" ] && args+=(--packages "${PACKAGES}")
           [ "${DEPENDENTS}" = "true" ] && args+=(--dependents)
           python3 ci/plan.py "${args[@]}"
@@ -134,21 +112,13 @@ jobs:
   build-aarch64:
     name: Build [aarch64]
     needs: plan
-    if: ${{ needs.plan.outputs.has_aarch64 == 'true' && needs.plan.outputs.aarch64_builder == 'native' }}
+    if: needs.plan.outputs.has_aarch64 == 'true'
     concurrency:
       group: astromatto-aarch64-native
       cancel-in-progress: false
     uses: ./.github/workflows/build-arch.yml
     with:
       arch: aarch64
-      matrices: ${{ needs.plan.outputs.matrices_aarch64 }}
-
-  build-aarch64-qemu:
-    name: Build [aarch64, QEMU]
-    needs: plan
-    if: ${{ needs.plan.outputs.has_aarch64 == 'true' && needs.plan.outputs.aarch64_builder == 'qemu' }}
-    uses: ./.github/workflows/build-arch-qemu.yml
-    with:
       matrices: ${{ needs.plan.outputs.matrices_aarch64 }}
 
   # One publish job per architecture: the two repositories are independent, and each one is
@@ -165,11 +135,10 @@ jobs:
       overwrite: ${{ inputs.overwrite == true }}
     secrets: inherit
 
-  # Only one of the two aarch64 builds runs; the other one is skipped.
   publish-aarch64:
     name: Publish [aarch64]
-    needs: [build-aarch64, build-aarch64-qemu]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.build-aarch64.result == 'success' || needs.build-aarch64-qemu.result == 'success') && inputs.publish == true }}
+    needs: build-aarch64
+    if: ${{ needs.build-aarch64.result == 'success' && inputs.publish == true }}
     uses: ./.github/workflows/upload.yml
     with:
       run_id: ${{ github.run_id }}
