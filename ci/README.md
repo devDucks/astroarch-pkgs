@@ -61,6 +61,8 @@ at the top of its PKGBUILD.
 
 ## Publishing
 
+* Network steps (packages, dependencies, sources) are tried three times by `ci/build-package.sh`;
+  a build error is not retried.
 * `build.yml` runs by hand (or called by `weekly-git.yml`); nothing runs on push. It publishes
   only with `publish` (`weekly-git.yml` publishes on its schedule). `upload.yml` publishes only
   builds of `main`.

@@ -31,6 +31,17 @@ REPO_ROOT="$(pwd)"
 PKG_DIR="${REPO_ROOT}/packages/${PKGNAME}"
 LOCAL_PKG_DIR="${LOCAL_PKG_DIR:-}"
 
+# Network steps only: three attempts, one and two minutes apart. The build itself never repeats.
+retry() {
+  local attempt
+  for attempt in 1 2 3; do
+    "$@" && return 0
+    echo "==> Attempt ${attempt} of 3 failed: $1"
+    [[ $attempt -eq 3 ]] || sleep $((attempt * 60))
+  done
+  return 1
+}
+
 # ── Validate ──────────────────────────────────────────────────────────────────
 if [[ ! -f "${PKG_DIR}/PKGBUILD" ]]; then
   echo "ERROR: ${PKG_DIR}/PKGBUILD not found" >&2
@@ -52,8 +63,8 @@ fi
 
 # ── Full system upgrade + base-devel ─────────────────────────────────────────
 echo "==> Upgrading system and installing base-devel"
-pacman -Syu --noconfirm --noprogressbar
-pacman -S --noconfirm --noprogressbar --needed \
+retry pacman -Syu --noconfirm --noprogressbar
+retry pacman -S --noconfirm --noprogressbar --needed \
   base-devel \
   git \
   sudo \
@@ -124,6 +135,18 @@ if grep -q 'makedepends.*rustup\|rustup.*makedepends' "${PKG_DIR}/PKGBUILD" 2>/d
   # Install the toolchain as builder so it lands in ~builder/.rustup
   su - builder -c "rustup default stable"
 fi
+
+# ── Install the dependencies and download the sources ─────────────────────────
+# A git clone can hang for an hour and then fail: git gives up when a transfer stays below 1 kB/s
+# for two minutes (variables, because makepkg ignores the git configuration of the user).
+fetch() {
+  su - builder -c "
+    export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=120
+    cd /home/builder/pkgbuild && makepkg -s --verifysource --noconfirm --noprogressbar
+  "
+}
+echo "==> Fetching dependencies and sources of ${PKGNAME}"
+retry fetch
 
 # ── Build ─────────────────────────────────────────────────────────────────────
 echo "==> Building package: ${PKGNAME}"
